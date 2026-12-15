@@ -153,6 +153,7 @@
     .study-sidebar{ display:grid; gap:16px; min-width:0; }
     @media(min-width:1060px) and (min-height:720px){ .study-sidebar{ position:sticky; top:24px; } }
     .study-sidebar .side-panel{ position:static; grid-template-columns:minmax(0,1fr); }
+    #ranking[hidden],#ranking-retry[hidden]{ display:none; }
     #rank-title,#ranking{ margin:0; }
     #ranking{ list-style:none; padding:0; display:grid; gap:8px; color:var(--muted); font-size:13px; }
     #ranking button{ gap:7px; padding:0 9px; }
@@ -188,7 +189,11 @@
     </aside>
     <section class="card side-panel" aria-labelledby="rank-title">
       <h2 class="brand-kicker" id="rank-title">Most studied</h2>
-      <ol id="ranking" aria-live="polite"><li>Loading…</li></ol>
+      <div aria-live="polite">
+        <p class="brand-sub" id="ranking-status">Loading…</p>
+        <ol id="ranking" hidden></ol>
+      </div>
+      <button type="button" class="side-btn" id="ranking-retry" hidden>Retry</button>
     </section>
     </div>
 
@@ -310,6 +315,18 @@
       <details><summary>View data</summary><table id="timeline-data"></table></details>
     </div>
   </dialog>
-  <script type="module" src="./js/app-page.js"></script>
+  <script>
+    // Keep recovery available even if a module or the authentication client fails to load.
+    const rankingRetry = document.getElementById('ranking-retry');
+    rankingRetry.onclick = () => location.reload();
+    setTimeout(() => {
+      const status = document.getElementById('ranking-status');
+      if (!status.hidden && !status.dataset.started) {
+        status.textContent = 'Study history could not start. Reload to try again.';
+        rankingRetry.hidden = false;
+      }
+    }, 15000);
+  </script>
+  <script type="module" src="./js/app-page.js?v=ranking-2"></script>
 </body>
 </html>

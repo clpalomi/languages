@@ -161,7 +161,7 @@ async function loadToday() {
 }
 
 function updateQuickStats(rows) {
-  loadAllEntries().then(({ data, error }) => renderRanking(data, error));
+
   if (!rows) return;
   const sessions = rows.length;
   const total = rows.reduce((sum, row) => sum + Number(row.minutes || 0), 0);
@@ -214,6 +214,7 @@ async function saveEntry() {
   }
   minutesEl.value = '';
   languageEl.value = '';
+  refreshRanking();
   const rows = await loadToday();
   updateQuickStats(rows);
   setSavingUI(false);
@@ -736,7 +737,48 @@ function setupGridAnimation(states, { autoplay = false } = {}) {
 }
 
 
-async function loadAllEntries() {
+let rankingRequest;
+
+async function refreshRanking() {
+  rankingRequest?.abort();
+  const request = new AbortController();
+  rankingRequest = request;
+  const status = qs('#ranking-status');
+  const retry = qs('#ranking-retry');
+  const list = qs('#ranking');
+  status.dataset.started = 'true';
+  status.hidden = !list.hidden;
+  status.textContent = 'Loading…';
+  retry.hidden = true;
+  retry.onclick = refreshRanking;
+  const timeout = setTimeout(() => {
+    if (rankingRequest !== request) return;
+    request.abort();
+    status.textContent = 'Study history timed out.';
+    status.hidden = false;
+    list.hidden = true;
+    retry.hidden = false;
+  }, 15000);
+  try {
+    const { data, error } = await loadAllEntries(request.signal);
+    if (rankingRequest !== request) return;
+    if (error || request.signal.aborted) throw error || request.signal.reason;
+    renderRanking(data);
+    status.hidden = true;
+    list.hidden = false;
+  } catch (error) {
+    if (rankingRequest !== request) return;
+    console.error('Study history request failed', error);
+    status.textContent = request.signal.aborted ? 'Study history timed out.' : 'Could not load study history.';
+    status.hidden = false;
+    list.hidden = true;
+    retry.hidden = false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function loadAllEntries(signal) {
   const rows = [];
   const pageSize = 500;
   while (true) {
@@ -745,6 +787,7 @@ async function loadAllEntries() {
       .order('date').order('language').order('minutes')
       .range(rows.length, rows.length + pageSize - 1);
     if (currentUser?.id) query = query.eq('user_id', currentUser.id);
+    if (signal) query = query.abortSignal(signal);
     const { data, error } = await query;
     if (error) return { data: [], error };
     rows.push(...data);
@@ -874,6 +917,7 @@ startBtn?.addEventListener('click', async () => {
 (async () => {
   currentUser = await requireSession();
   if (currentUser) {
+    refreshRanking();
     const rows = await loadToday();
     updateQuickStats(rows);
     try {
