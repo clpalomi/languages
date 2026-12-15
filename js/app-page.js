@@ -1,3 +1,4 @@
+import { renderRanking } from './timeline.js';
 import { supabase } from './client.js';
 import { baseURL, todayES, qs } from './utils.js';
 import { computeStudyStrength } from '../src/utils/studyStrength.js';
@@ -160,6 +161,7 @@ async function loadToday() {
 }
 
 function updateQuickStats(rows) {
+  loadAllEntries().then(({ data, error }) => renderRanking(data, error));
   if (!rows) return;
   const sessions = rows.length;
   const total = rows.reduce((sum, row) => sum + Number(row.minutes || 0), 0);
@@ -735,16 +737,19 @@ function setupGridAnimation(states, { autoplay = false } = {}) {
 
 
 async function loadAllEntries() {
-  let query = supabase
-    .from('entries')
-    .select('date, language, minutes')
-    .order('date', { ascending: true });
-
-  if (currentUser?.id) query = query.eq('user_id', currentUser.id);
-
-  const { data, error } = await query;
-  if (error) return { data: [], error };
-  return { data: data || [], error: null };
+  const rows = [];
+  const pageSize = 500;
+  while (true) {
+    let query = supabase.from('entries')
+      .select('date, language, minutes')
+      .order('date').order('language').order('minutes')
+      .range(rows.length, rows.length + pageSize - 1);
+    if (currentUser?.id) query = query.eq('user_id', currentUser.id);
+    const { data, error } = await query;
+    if (error) return { data: [], error };
+    rows.push(...data);
+    if (data.length < pageSize) return { data: rows, error: null };
+  }
 }
 
 async function loadAnalytics() {
