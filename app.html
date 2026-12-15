@@ -150,10 +150,32 @@
     .punctuation-chart-title{ font-size:13px; font-weight:800; margin-bottom:8px; }
     .punctuation-chart svg{ width:100%; height:auto; display:block; }
     .axis-label{ fill:var(--muted); font-size:11px; font-weight:700; }
+    .study-sidebar{ display:grid; gap:16px; min-width:0; }
+    @media(min-width:1060px) and (min-height:720px){ .study-sidebar{ position:sticky; top:24px; } }
+    .study-sidebar .side-panel{ position:static; grid-template-columns:minmax(0,1fr); }
+    #rank-title,#ranking{ margin:0; }
+    #ranking{ list-style:none; padding:0; display:grid; gap:8px; color:var(--muted); font-size:13px; }
+    #ranking button{ gap:7px; padding:0 9px; }
+    #ranking b{ color:var(--primary-600); }
+    #ranking span{ overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    #ranking small{ margin-left:auto; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+    #timeline{ padding:0; color:var(--text); background:var(--bg-end); }
+    #timeline::backdrop{ background:rgba(15,17,23,.52); backdrop-filter:blur(8px); }
+    body:has(#timeline[open]){ overflow:hidden; }
+    #timeline-title{ overflow-wrap:anywhere; }
+    #timeline .modal-close{ flex:none; }
+    .timeline-options{ display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; }
+    #timeline .analytics-view-toggle{ gap:2px; }
+    #timeline .analytics-view-toggle button{ padding:10px; }
+    #timeline-chart{ overflow-x:auto; }
+    #timeline-chart svg{ display:block; font-size:12px; color:var(--muted); }
+    #timeline summary{ cursor:pointer; font-size:14px; font-weight:700; }
+    @media(max-width:480px){ #timeline .modal-body{ padding:14px; } }
   </style>
 </head>
 <body>
   <div class="shell">
+    <div class="study-sidebar">
     <aside class="card side-panel" aria-label="App navigation">
       <div>
         <div class="brand-kicker">Minimal • Focused</div>
@@ -164,6 +186,11 @@
         <button class="side-btn" id="visualize-open" type="button"><svg class="side-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="14" y="5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="14" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><path d="M15 17h4M17 15v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Visualize</span></button>
       </nav>
     </aside>
+    <section class="card side-panel" aria-labelledby="rank-title">
+      <h2 class="brand-kicker" id="rank-title">Most studied</h2>
+      <ol id="ranking" aria-live="polite"><li>Loading…</li></ol>
+    </section>
+    </div>
 
          <main class="page">
       <section class="card" id="study-log-card">
@@ -264,6 +291,25 @@
     </section>
   </div>
 
+  <dialog class="modal-card" id="timeline" aria-labelledby="timeline-title">
+    <header class="modal-head">
+      <div><p class="modal-kicker">Study timeline</p><h2 class="modal-title" id="timeline-title"></h2></div>
+      <form method="dialog"><button class="modal-close" aria-label="Close timeline">×</button></form>
+    </header>
+    <div class="modal-body">
+      <div class="timeline-options">
+        <div class="analytics-view-toggle" role="group" aria-label="Interval">
+          <button value="day">Daily</button><button value="week">Weekly</button><button value="month">Monthly</button>
+        </div>
+        <div class="analytics-view-toggle" role="group" aria-label="Values">
+          <button value="period">Per period</button><button value="total">Cumulative</button>
+        </div>
+      </div>
+      <p class="muted" id="timeline-caption" aria-live="polite"></p>
+      <div id="timeline-chart" tabindex="0" role="region" aria-labelledby="timeline-caption"></div>
+      <details><summary>View data</summary><table id="timeline-data"></table></details>
+    </div>
+  </dialog>
   <script type="module" src="./js/app-page.js"></script>
 </body>
 </html>
