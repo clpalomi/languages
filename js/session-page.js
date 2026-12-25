@@ -1,398 +1,530 @@
-import { supabase } from "./client.js";
+import { authorize, generate, signOut, studyStore, tokenStatus, watchAccount } from "./study-store.js";
+import { focusOffset, loadFile, loadUrl, normalizeWord, parseMaterial, tokenize } from "./study-material.js";
+import { $, button, element, notify, openDialog, run } from "./study-ui.js";
+import { wordEditor } from "./study-word.js";
+import { reviewQueue } from "./study-review.js";
 
-window.APP_CONFIG = Object.assign({ COMEBACK_URL: "./app.html" }, window.APP_CONFIG || {});
+const PAGE_SIZE = 8;
+const MAX_FOCUS = 5;
+const selected = new Set();
+let store, editWord, current, languages, account;
+let mode = "read", visible = PAGE_SIZE;
+let question, cards;
 
-document.addEventListener("DOMContentLoaded", () => {
-  const menuBtn = document.querySelector("#menu-btn");
-  const drawer = document.querySelector("#lesson-drawer");
-  const lessonsList = document.querySelector("#lessons-list");
-  const titleEl = document.querySelector("#reader-heading");
-  const metaEl = document.querySelector("#reader-meta");
-  const contentEl = document.querySelector("#reader-content");
-  const statusEl = document.querySelector("#private-session-status");
-  const modeNewBtn = document.querySelector("#mode-new-language");
-  const modeExistingBtn = document.querySelector("#mode-existing-language");
-  const newPanel = document.querySelector("#panel-new-language");
-  const existingPanel = document.querySelector("#panel-existing-language");
-  const newLanguageNameEl = document.querySelector("#new-language-name");
-  const existingLanguageSelectEl = document.querySelector("#existing-language-select");
-  const materialTitleEl = document.querySelector("#material-title");
-  const translationLanguageEl = document.querySelector("#translation-language");
-  const materialTypeEl = document.querySelector("#material-type");
-  const materialTextEl = document.querySelector("#material-text");
-  const loadMaterialBtn = document.querySelector("#load-material");
-  const startExistingLessonBtn = document.querySelector("#start-existing-lesson");
-  const wordSelectionEl = document.querySelector("#word-selection");
-  const wordSelectionListEl = document.querySelector("#word-selection-list");
-  const wordCountEl = document.querySelector("#practice-word-count");
-  const remainingEl = document.querySelector("#practice-remaining");
-  const clearWordsBtn = document.querySelector("#clear-words");
-  const generateSessionBtn = document.querySelector("#generate-session");
-  const menuComeback = document.querySelector("#menu-comeback");
-  const menuSignout = document.querySelector("#menu-signout");
-  const tokenCountEl = document.querySelector("#session-token-count");
-  
-  const MAX_INGEST_WORDS = 1200;
-  const MAX_PRACTICE_WORDS = 5;
-  let currentUser = null;
-  let userLanguages = [];
-  let wordTranslations = new Map();
-  let wordMetadata = new Map();
-  let activeBubble = null;
-  let activeBubbleToken = null;
-  let sessionTokensSpent = 0;
-  let generating = false;
-  let materialRevision = 0;
-  let remainingAttempts = null;
-  let currentTranslationLanguage = "English";
-  let currentLanguageId = null;
-  let currentLanguageName = "";
-  
-  const controls = [modeNewBtn, modeExistingBtn, newLanguageNameEl, existingLanguageSelectEl, materialTitleEl, translationLanguageEl, materialTypeEl, materialTextEl, loadMaterialBtn, startExistingLessonBtn, clearWordsBtn, generateSessionBtn];
+function showBudget(budget) {
+  const format = n => n.toLocaleString();
+  $("#tokens").hidden = false;
+  const reserved = budget?.reserved || 0;
+  const used = budget ? budget.used - reserved : 0;
+  $("#session-token-count").textContent = budget ? format(used) : "—";
+  $("#token-limit").textContent = budget ? " / " + format(budget.limit) : "";
+  $("#token-progress").max = budget?.limit || 1;
+  $("#token-progress").value = used;
+  $("#budget-detail").textContent = budget
+    ? `This session used ${format(used)} of ${format(budget.limit)} tokens, with ${format(reserved)} reserved. Across all sessions, ${format(budget.dailyUsed)} of ${format(budget.dailyLimit)} have been used or reserved today.`
+    : "Usage is temporarily unavailable.";
+}
 
-  const setStatus = (message) => { if (statusEl) statusEl.textContent = message; };
-  const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
-  const normalizeWord = (value) => String(value ?? "").toLocaleLowerCase().normalize("NFKC").replace(/^\p{P}+|\p{P}+$/gu, "");
-  const countWords = (text) => (text || "").trim().split(/\s+/).filter(Boolean).length;
+function refreshBudget() {
+  return tokenStatus().then(showBudget).catch(() => showBudget(null));
+}
 
-  function addTokenUsage(usage) {
-    const spent = Number(usage?.total_tokens || 0);
-    if (!Number.isFinite(spent) || spent <= 0) return;
-    sessionTokensSpent += spent;
-    if (tokenCountEl) tokenCountEl.textContent = sessionTokensSpent.toLocaleString();
+function request(action, params) {
+  return generate({ action, userLanguageId: current.language.id, translationLanguage: current.translation, ...params }, showBudget);
+}
+
+function indexWords() {
+  current.byKey = new Map(current.words.map(w => [w.normalized_word, w]));
+  current.byId = new Map(current.words.map(w => [w.id, w]));
+}
+
+function savedWord(word) {
+  const existing = current.byId.get(word.id);
+  if (existing) Object.assign(existing, word);
+  else {
+    current.words.unshift(word);
+    $("#search").value = "";
   }
-  
-  function toggleDrawer(open) {
-    const isOpen = open ?? !drawer.classList.contains("open");
-    drawer?.classList.toggle("open", isOpen);
-    menuBtn?.setAttribute("aria-expanded", String(isOpen));
-  }
-  menuBtn?.addEventListener("click", () => toggleDrawer());
+  indexWords();
+  renderWords();
+  cards = null;
+  if (mode === "cards") startCards();
+  else if (mode !== "read") practiceHeading();
+}
 
-  function setPrivateSessionControlsDisabled(disabled) {
-    controls.forEach((control) => { if (control) control.disabled = !!disabled; });
-  }
-
-  async function currentUserCanUsePrivateSession() {
-    const email = (currentUser?.email || "").trim();
-    if (!email) return false;
-    const { data, error } = await supabase.from("private_session_access").select("id").eq("email", email).eq("active", true).limit(1);
-    if (error) throw error;
-    return (data || []).length > 0;
-  }
-
-  function openMode(mode) {
-    const isNew = mode === "new";
-    newPanel.hidden = !isNew;
-    existingPanel.hidden = isNew;
-    modeNewBtn?.classList.toggle("active", isNew);
-    modeNewBtn?.setAttribute("aria-pressed", String(isNew));
-    modeExistingBtn?.setAttribute("aria-pressed", String(!isNew));
-    modeExistingBtn?.classList.toggle("active", !isNew);
-  }
-  modeNewBtn?.addEventListener("click", () => openMode("new"));
-  modeExistingBtn?.addEventListener("click", () => openMode("existing"));
-
-  function setBars({ title, language, level }) {
-    if (titleEl) titleEl.textContent = title || "Study material";
-    if (metaEl) metaEl.textContent = [language, level].filter(Boolean).join(" • ") || "Private lesson";
-  }
-
-  function parseMaterial(text) {
-    const lines = (text || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    const pairs = [];
-    for (const line of lines) {
-      const parts = line.split(/\s*(?:\||\t|=>|—| - )\s*/).filter(Boolean);
-      if (parts.length >= 2) pairs.push({ source: parts[0].trim(), translation: parts.slice(1).join(" - ").trim() });
-      else pairs.push({ source: line, translation: "" });
+async function loadLesson(language, materials, id) {
+  const material = materials.find(row => row.id === id) || materials[0];
+  const materialId = material?.id || null;
+  const translation = material?.translation_language?.trim() || "English";
+  // Swap the view only after all reads succeed. Do not mix languages on a failed load.
+  const [lines, words, sentences, questions] = await Promise.all([
+    materialId ? store.lines(materialId) : [],
+    store.words(language.id, translation),
+    store.latest("sentences", language.id, translation, materialId),
+    store.latest("questions", language.id, translation, materialId),
+  ]);
+  const items = lines.map(row => ({
+    source: row.source_text, translation: row.translation_text || row.english_text,
+    parts: tokenize(row.source_text, language.language_name),
+  }));
+  const keys = new Map();
+  for (const item of items) {
+    for (const { key } of item.parts) {
+      if (key && !keys.has(key)) keys.set(key, keys.size);
     }
-    return pairs;
   }
+  // Keep the current lesson near the top without hiding words from older ones.
+  words.sort((a, b) => (keys.get(a.normalized_word) ?? keys.size) - (keys.get(b.normalized_word) ?? keys.size));
+  current = { language, materials, materialId, translation, items, words, sentences, questions };
+  indexWords();
+  selected.clear();
+  visible = PAGE_SIZE;
+  cards = null;
+  question = { index: 0, answer: "", revealed: false };
+  $("#search").value = "";
+  $("#language-label").textContent = language.language_name;
+  $("#language").replaceChildren(...languages.map(l => new Option(l.language_name, l.id)), new Option("+ Add language", "add"));
+  $("#language").value = language.id;
+  $("#language-picker").hidden = false;
+  $("#lesson").replaceChildren(...materials.map(m => new Option((m.title || "Private lesson") + " · " + m.translation_language, m.id)));
+  $("#lesson").append(new Option("+ Import material", "import"));
+  $("#lesson").value = materialId || "";
+  $("#lesson-label").textContent = materials.length ? "My lessons (" + materials.length + ")" : "Study material";
+  $("#reader-heading").textContent = material?.title || (material ? "Private lesson" : "Start a lesson");
+  const count = material?.source_word_count;
+  $("#reader-meta").textContent = [
+    language.language_name, material && `${count} ${count === 1 ? "word" : "words"}`, translation + " definitions",
+  ].filter(Boolean).join(" · ");
+  $("#read-help").textContent = material ? "Select a word to see its meaning and forms." : "Import a text or add words to start practicing.";
+  $("#welcome").hidden = true;
+  $("#workspace").hidden = false;
+  setMode("read");
+  // Keep only identifiers in this tab. Read content through RLS on every reload.
+  try {
+    sessionStorage.setItem("study-language-" + account, language.id);
+    sessionStorage.setItem("study-lesson-" + language.id, materialId || "");
+  } catch { /* The browser may disable session storage. */ }
+}
 
-  function tokenize(text) {
-    return String(text || "").split(/(\s+)/).map((part) => {
-      if (/^\s+$/.test(part)) return part;
-      const normalized = normalizeWord(part);
-      if (!normalized) return escapeHtml(part);
-      return `<span class="word-token" role="button" tabindex="0" data-word="${escapeHtml(normalized)}">${escapeHtml(part)}</span>`;
-    }).join("");
-  }
+function lastChoice(key) {
+  try { return sessionStorage.getItem(key); }
+  catch { return null; }
+}
 
-  function renderStudyMaterial({ title, language, translationLanguage, items, words = [] }) {
-    materialRevision += 1;
-    wordTranslations = new Map();
-    wordMetadata = new Map();
-    words.forEach((word) => {
-      const key = normalizeWord(word.normalized_word || word.source_word);
-      if (!key) return;
-      if (word.translation_text || word.english_text) wordTranslations.set(key, word.translation_text || word.english_text);
-      wordMetadata.set(key, word);
-    });
-    closeTransientBubble();
-    currentTranslationLanguage = translationLanguage || "English";
-    setBars({ title, language, level: `translation: ${translationLanguage || "English"}` });
-    contentEl.innerHTML = `<div class="study-reader">${items.map((item, index) => `
-      <section class="study-line">
-        <div class="line-number">${index + 1}</div>
-        <p>${tokenize(item.source)}</p>
-        ${item.translation ? `<p class="translation-line"><strong>Translation:</strong> ${escapeHtml(item.translation)}</p>` : ""}
-      </section>`).join("")}</div>`;
-  }
+async function chooseLanguage(language) {
+  await loadLesson(language, await store.materials(language.id), lastChoice("study-lesson-" + language.id));
+}
 
-  function closeTransientBubble() {
-    activeBubble?.remove();
-    activeBubble = null;
-    activeBubbleToken = null;
-  }
-
-  function showBubble(token) {
-    if (activeBubbleToken === token && activeBubble) return;
-    closeTransientBubble();
-    const word = token.dataset.word;
-    const translation = wordTranslations.get(word) || "Translation not loaded yet.";
-    const bubble = document.createElement("div");
-    bubble.className = "word-bubble";
-    const meta = wordMetadata.get(word) || {};
-    const actions = [];
-    if (meta.part_of_speech === "verb" || meta.conjugation_table) actions.push(`<button type="button" data-kind="verb">Conjugation</button>`);
-    if (["noun", "pronoun", "adjective"].includes(meta.part_of_speech) || meta.declension_table) actions.push(`<button type="button" data-kind="noun">Declension</button>`);
-    bubble.innerHTML = `<strong>${escapeHtml(token.textContent)}</strong><span>${escapeHtml(translation)}</span>${actions.length ? `<div class="bubble-actions">${actions.join("")}</div>` : ""}`;
-    token.appendChild(bubble);
-    activeBubble = bubble;
-    activeBubbleToken = token;
-  }
-
-  function showGrammarBox(button) {
-    const token = button.closest(".word-token");
-    const word = token?.dataset.word || normalizeWord(token?.textContent || "word");
-    const meta = wordMetadata.get(word) || {};
-    const isVerb = button.dataset.kind === "verb";
-    const details = isVerb ? meta.conjugation_table : meta.declension_table;
-    document.querySelectorAll(".grammar-box").forEach((node) => node.remove());
-    const box = document.createElement("div");
-    box.className = "grammar-box";
-    const heading = isVerb ? "Conjugation" : "Declension / forms";
-    const fallback = `${heading} details are not available yet. Generate a study session to enrich this word.`;
-    box.innerHTML = `<button type="button" class="grammar-close" aria-label="Close grammar details">×</button><strong>${escapeHtml(heading)} for ${escapeHtml(token?.textContent || word)}</strong><pre>${escapeHtml(details || fallback)}</pre>`;
-    token?.appendChild(box);
-    closeTransientBubble();
-  }
-
-  contentEl?.addEventListener("pointerover", (event) => {
-    const token = event.target.closest(".word-token");
-    if (token) showBubble(token);
-  });
-  contentEl?.addEventListener("pointerout", (event) => {
-    if (!activeBubbleToken) return;
-    const next = event.relatedTarget;
-    if (next?.closest?.(".word-token") === activeBubbleToken || next?.closest?.(".word-bubble")) return;
-    if (event.target.closest(".study-line") && !next?.closest?.(".study-line")) closeTransientBubble();
-  });
-  contentEl?.addEventListener("click", (event) => {
-    const close = event.target.closest(".grammar-close");
-    if (close) { close.closest(".grammar-box")?.remove(); return; }
-    const grammar = event.target.closest("[data-kind]");
-    if (grammar) { event.preventDefault(); event.stopPropagation(); showGrammarBox(grammar); return; }
-    const word = event.target.closest(".word-token");
-    if (word) showBubble(word);
-  });
-  contentEl.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeTransientBubble();
-    if (event.target.matches(".word-token") && ["Enter", " "].includes(event.key)) {
-      event.preventDefault();
-      showBubble(event.target);
+$("#language").onchange = event => {
+  const id = event.target.value;
+  event.target.value = current.language.id;
+  if (id === "add") return openDialog("#language-dialog");
+  run("Loading language…", () => chooseLanguage(languages.find(row => row.id === id)));
+};
+$("#first-language").onclick = () => openDialog("#language-dialog");
+$("#language-form").onsubmit = event => {
+  event.preventDefault();
+  run("Opening language…", async () => {
+    const name = $("#new-language").value.trim();
+    if (!name) throw new Error("Enter a language name.");
+    let row = languages.find(l => l.language_name.toLowerCase() === name.toLowerCase());
+    if (!row) {
+      row = await store.addLanguage(name);
+      languages.unshift(row);
     }
+    await chooseLanguage(row);
+    $("#language-form").reset();
+    $("#language-dialog").close();
   });
+};
+$("#lesson").onchange = event => {
+  const id = event.target.value;
+  event.target.value = current.materialId || "";
+  if (id === "import") return $("#import").click();
+  run("Loading lesson…", () => loadLesson(current.language, current.materials, id));
+};
 
-  function renderPractice({ title, grammar, translationLanguage, items, words }, language) {
-    closeTransientBubble();
-    setBars({ title, language, level: `Practice in ${language} and ${translationLanguage}` });
-    const [example, ...exercises] = items;
-    contentEl.innerHTML = `
-      <section class="practice-prep" aria-labelledby="grammar-heading">
-        <h3 id="grammar-heading">Grammar focus</h3>
-        <p>${escapeHtml(grammar)}</p>
-        <h3>Focus words</h3>
-        <dl class="focus-words">${words.map((word) => `
-          <div><dt>${escapeHtml(word.source_word)}</dt><dd>${escapeHtml(word.translation_text)}</dd></div>`).join("")}</dl>
-        <h3>Worked example</h3>
-        <p><strong>${escapeHtml(example.source)}</strong><br>${escapeHtml(example.translation)}</p>
-      </section>
-      <section class="practice-exercises" aria-labelledby="practice-heading">
-        <h3 id="practice-heading">Your turn</h3>
-        <p class="muted">Write your answer, then reveal an example to compare. Other answers may also be correct.</p>
-        <ol class="practice-list">${exercises.map((item, index) => {
-          const production = index % 2 === 1;
-          const target = production ? language : translationLanguage;
-          const prompt = production ? item.translation : item.source;
-          const answer = production ? item.source : item.translation;
-          return `<li class="practice-exercise">
-            <h4>${production ? "Write" : "Translate"} in ${escapeHtml(target)}</h4>
-            <p id="practice-prompt-${index}">${escapeHtml(prompt)}</p>
-            <label for="practice-answer-${index}">Your answer</label>
-            <textarea id="practice-answer-${index}" rows="2" aria-describedby="practice-prompt-${index}"></textarea>
-            <details><summary>Reveal example answer</summary><p>${escapeHtml(answer)}</p></details>
-          </li>`;
-        }).join("")}</ol>
-      </section>`;
-    titleEl.focus();
+$("#import").onclick = () => {
+  $("#import-form").reset();
+  $("#translation-language").value = current.translation;
+  $("#text-label").textContent = current.language.language_name + " text";
+  $("#url-box").hidden = true;
+  $("#open-link").setAttribute("aria-expanded", "false");
+  openDialog("#import-dialog");
+};
+$("#open-link").onclick = () => {
+  const box = $("#url-box");
+  box.hidden = !box.hidden;
+  $("#open-link").setAttribute("aria-expanded", String(!box.hidden));
+  if (!box.hidden) $("#url").focus();
+};
+$("#load-url").onclick = () => run("Loading text…", async () => {
+  $("#material-text").value = await loadUrl($("#url").value.trim());
+  $("#open-link").click();
+});
+$("#url").onkeydown = event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    $("#load-url").click();
   }
+};
+$("#open-file").onclick = () => $("#file").click();
+$("#file").onchange = event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  run("Reading file…", async () => {
+    $("#material-text").value = await loadFile(file);
+    if (!$("#material-title").value.trim()) $("#material-title").value = file.name.replace(/\.[^.]+$/, "").slice(0, 150);
+  });
+};
+$("#import-form").onsubmit = event => {
+  event.preventDefault();
+  run("Saving lesson…", async () => {
+    const text = $("#material-text").value;
+    const parsed = parseMaterial(text, current.language.language_name);
+    const title = $("#material-title").value.trim() || [...parsed.items[0].source].slice(0, 55).join("");
+    const translation = $("#translation-language").value.trim() || "English";
+    const id = await store.importLesson(current.language.id, title, translation, text, parsed);
+    $("#import-dialog").close();
+    $("#import-form").reset();
+    await loadLesson(current.language, await store.materials(current.language.id), id);
+    notify(`Lesson saved with ${parsed.words.length} unique words.`);
+  });
+};
 
-  function updatePracticeControls() {
-    const count = selectedWords().length;
-    wordCountEl.textContent = `${count} of ${MAX_PRACTICE_WORDS} selected`;
-    wordSelectionListEl.querySelectorAll("input").forEach((input) => {
-      input.disabled = generating || (!input.checked && count >= MAX_PRACTICE_WORDS);
-    });
-    clearWordsBtn.disabled = generating || count === 0;
-    generateSessionBtn.disabled = generating;
-    generateSessionBtn.textContent = generating ? "Generating…" : "Generate practice";
-    if (remainingAttempts !== null) remainingEl.textContent = `${remainingAttempts} of 5 attempts remaining today (UTC)`;
+function batch() {
+  return current.words.filter(w => !w.definition && (!selected.size || selected.has(w.id))).slice(0, 20);
+}
+
+function renderWords() {
+  const testing = mode === "questions" || mode === "cards";
+  const search = normalizeWord($("#search").value, current.language.language_name);
+  const found = current.words.filter(w => w.normalized_word.includes(search) ||
+    (!testing && w.definition?.toLowerCase().includes(search)));
+  $("#word-count").textContent = current.words.length;
+  $("#selection-count").textContent = selected.size ? `${selected.size} of ${MAX_FOCUS} selected` : "Select up to 5 to practice";
+  $("#clear-selection").hidden = !selected.size;
+  const list = $("#word-list");
+  const scroll = list.scrollTop;
+  list.replaceChildren();
+  for (const word of found.slice(0, visible)) {
+    const row = element("div", null, "word");
+    const checkbox = element("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = selected.has(word.id);
+    checkbox.disabled = !checkbox.checked && selected.size >= MAX_FOCUS;
+    checkbox.setAttribute("aria-label", "Practice " + word.source_word);
+    checkbox.onchange = () => {
+      if (checkbox.checked) selected.add(word.id);
+      else selected.delete(word.id);
+      const index = [...list.children].indexOf(row);
+      selectionChanged();
+      list.children[index]?.querySelector("input").focus({ preventScroll: true });
+    };
+    const open = button("", () => editWord(word), "plain");
+    const text = element("span");
+    const name = element("b", word.source_word);
+    name.dir = "auto";
+    text.append(name);
+    if (!testing) {
+      const meaning = element("small", word.definition || "Add definition");
+      meaning.dir = "auto";
+      text.append(meaning);
+    }
+    open.append(text);
+    if (word.difficulty) {
+      const score = element("small", word.difficulty + "/5", "score");
+      score.title = "Last difficulty";
+      open.append(score);
+    }
+    row.append(checkbox, open);
+    list.append(row);
   }
+  if (!found.length) list.append(element("p", search ? "No matching words." : "New words will appear here.", "muted"));
+  list.scrollTop = scroll;
+  $("#more-words").hidden = found.length <= visible;
+  const count = batch().length;
+  $("#define").hidden = !count;
+  $("#define span").textContent = "Generate " + count + (count === 1 ? " definition" : " definitions");
+}
 
-  async function ensureUserLanguage(languageName) {
-    const normalized = languageName.trim();
-    if (!normalized) throw new Error("Enter a language name first.");
-    const { data, error } = await supabase.from("user_languages").upsert([{ user_id: currentUser.id, language_name: normalized }], { onConflict: "user_id,language_name" }).select("id, language_name").single();
-    if (error) throw error;
-    return data;
+function selectionChanged() {
+  renderWords();
+  cards = null;
+  if (mode === "read") {
+    for (const token of $("#reader-content").querySelectorAll(".token")) {
+      const key = normalizeWord(token.textContent, current.language.language_name);
+      token.classList.toggle("focus", selected.has(current.byKey.get(key)?.id));
+    }
   }
+  else if (mode === "cards") startCards();
+  else practiceHeading();
+}
 
-  async function loadUserLanguages() {
-    const { data, error } = await supabase.from("user_languages").select("id, language_name").eq("user_id", currentUser.id).order("language_name", { ascending: true });
-    if (error) throw error;
-    userLanguages = data || [];
-    existingLanguageSelectEl.innerHTML = `<option value="">Select a language</option>` + userLanguages.map((row) => `<option value="${row.id}">${escapeHtml(row.language_name)}</option>`).join("");
-  }
+$("#search").oninput = () => {
+  visible = PAGE_SIZE;
+  renderWords();
+};
+$("#add-word").onclick = () => editWord(null);
+$("#toggle-words").onclick = () => {
+  const expanded = $("aside").classList.toggle("expanded");
+  $("#toggle-words").textContent = expanded ? "Hide" : "Show";
+  $("#toggle-words").setAttribute("aria-expanded", String(expanded));
+};
+$("#more-words").onclick = () => {
+  visible += PAGE_SIZE;
+  renderWords();
+  $("#word-list").children[visible - PAGE_SIZE]?.scrollIntoView({ block: "nearest" });
+};
+$("#clear-selection").onclick = () => {
+  selected.clear();
+  selectionChanged();
+};
+$("#define").onclick = () => run("Generating definitions…", async () => {
+  const wordIds = batch().map(w => w.id);
+  const { defined } = await request("define", { wordIds, materialId: current.materialId });
+  const refreshed = await store.words(current.language.id, current.translation);
+  const updates = new Map(refreshed.map(w => [w.id, w]));
+  for (const word of current.words) Object.assign(word, updates.get(word.id));
+  renderWords();
+  cards = null;
+  if (mode === "cards") startCards();
+  notify(`Added ${defined} ${defined === 1 ? "definition" : "definitions"} to My words.`);
+});
 
-  async function loadWordsForSelection(languageId) {
-    const { data, error } = await supabase.from("material_words").select("id, source_word, normalized_word, translation_text, english_text, part_of_speech, conjugation_table, declension_table, frequency").eq("user_id", currentUser.id).eq("user_language_id", languageId).order("source_word", { ascending: true });
-    if (error) throw error;
-    if (!wordSelectionListEl) return data || [];
-    const unique = new Map();
-    for (const row of data || []) {
-      if (row.normalized_word?.length <= 128 && row.source_word?.length <= 128 && !unique.has(row.normalized_word)) {
-        unique.set(row.normalized_word, row);
+function renderLines(container, items) {
+  container.replaceChildren();
+  items.forEach((item, index) => {
+    const line = element("div", null, "line");
+    const source = element("div", null, "source");
+    source.dir = "auto";
+    const parts = item.parts || tokenize(item.source, current.language.language_name);
+    const start = focusOffset(item.source, item.focus, parts);
+    let offset = 0;
+    for (const { text, key } of parts) {
+      const from = offset;
+      const end = offset + text.length;
+      const focus = start >= 0 && offset < start + item.focus.length && end > start;
+      offset = end;
+      if (!key) {
+        source.append(text);
+        continue;
       }
+      const word = current.byKey.get(key);
+      const highlighted = item.focus ? focus : selected.has(word?.id);
+      const entry = focus ? current.byId.get(item.wordId) : word;
+      const token = button(text, () => {
+        const context = item.source.slice(Math.max(0, from - 90), end + 90);
+        editWord(entry, text, context);
+      }, highlighted ? "token focus" : "token");
+      const neighbors = (item.source[from - 1] || "") + (item.source[end] || "");
+      if (text.length < 3 && !/[\p{L}\p{M}\p{N}]/u.test(neighbors)) token.classList.add("short");
+      source.append(token);
     }
-    wordSelectionListEl.innerHTML = [...unique.values()].map((row) => `<label class="word-choice"><input type="checkbox" value="${escapeHtml(row.normalized_word)}"><span>${escapeHtml(row.source_word)}</span><small>${escapeHtml(row.translation_text || row.english_text || "")}</small></label>`).join("");
-    wordSelectionEl.hidden = unique.size === 0;
-    updatePracticeControls();
-    return data || [];
-  }
-
-  function selectedWords() {
-    return [...(wordSelectionListEl?.querySelectorAll("input:checked") || [])].map((input) => input.value);
-  }
-
-  async function generateStudySession() {
-    if (generating) return;
-    if (!currentLanguageId) throw new Error("Select or load a language first.");
-    const languageId = currentLanguageId;
-    const revision = materialRevision;
-    const language = currentLanguageName;
-    const translationLanguage = currentTranslationLanguage;
-    generating = true;
-    updatePracticeControls();
-    setStatus("Generating sentence practice…");
-    try {
-      const { data, error } = await supabase.functions.invoke("generate-study-session", {
-        body: { userLanguageId: languageId, selectedWords: selectedWords(), translationLanguage },
-      });
-      if (error) {
-        const response = error.context;
-        const problem = response instanceof Response ? await response.json().catch(() => null) : null;
-        if (Number.isInteger(problem?.remaining)) remainingAttempts = problem.remaining;
-        addTokenUsage(problem?.usage);
-        throw new Error(problem?.error || "Could not generate practice. Try again later.");
-      }
-      if (Number.isInteger(data.remaining)) remainingAttempts = data.remaining;
-      addTokenUsage(data.usage);
-      if (!data.grammar) throw new Error("This version of sentence practice requires an updated study-session service.");
-      if (revision !== materialRevision || languageId !== currentLanguageId) return;
-      renderPractice(data, language);
-      setStatus("Practice ready. Review the example, then try four sentences.");
-    } finally {
-      generating = false;
-      updatePracticeControls();
+    line.append(element("small", String(index + 1).padStart(2, "0")), source);
+    if (item.translation) {
+      const translation = element("details");
+      const meaning = element("p", item.translation);
+      meaning.dir = "auto";
+      translation.append(element("summary", "Translation"), meaning);
+      line.append(translation);
     }
-  }
-
-  async function loadLatestMaterial(languageId) {
-    const { data: materials, error } = await supabase.from("language_materials").select("id, title, material_type, translation_language, user_language_id, user_languages(language_name)").eq("user_id", currentUser.id).eq("user_language_id", languageId).order("created_at", { ascending: false }).limit(1);
-    if (error) throw error;
-    if (!materials?.length) throw new Error("No material yet for this language. Load words, sentences, or a story first.");
-    const material = materials[0];
-    currentLanguageId = languageId; currentLanguageName = material.user_languages?.language_name || "";
-    const { data: sentences, error: sentenceError } = await supabase.from("material_sentences").select("source_text, translation_text, position").eq("material_id", material.id).order("position", { ascending: true });
-    if (sentenceError) throw sentenceError;
-    const { data: words, error: wordError } = await supabase.from("material_words").select("id, source_word, normalized_word, translation_text, english_text, part_of_speech, conjugation_table, declension_table, frequency").eq("material_id", material.id);
-    if (wordError) throw wordError;
-    const items = sentences?.length ? sentences.map((row) => ({ source: row.source_text, translation: row.translation_text || "" })) : (words || []).map((row) => ({ source: row.source_word, translation: row.translation_text || "" }));
-    renderStudyMaterial({ title: material.title || "Latest private lesson", language: material.user_languages?.language_name || "", translationLanguage: material.translation_language, items, words });
-    await loadWordsForSelection(languageId);
-  }
-
-  async function ingestMaterialForLanguage(languageRow) {
-    const raw = (materialTextEl.value || "").trim();
-    if (!raw) throw new Error("Paste material to load.");
-    const wordCount = countWords(raw);
-    if (wordCount > MAX_INGEST_WORDS) throw new Error(`Text too long: ${wordCount} words. Limit is ${MAX_INGEST_WORDS}.`);
-    const items = parseMaterial(raw);
-    const { data: material, error: materialError } = await supabase.from("language_materials").insert([{ user_id: currentUser.id, user_language_id: languageRow.id, title: (materialTitleEl.value || "").trim() || "Private lesson", material_type: materialTypeEl.value, translation_language: (translationLanguageEl.value || "English").trim(), source_text: raw, source_word_count: wordCount }]).select("id").single();
-    if (materialError) throw materialError;
-    const sentenceRows = items.map((item, position) => ({ user_id: currentUser.id, material_id: material.id, position, source_text: item.source, translation_text: item.translation || null }));
-    if (sentenceRows.length) { const { error } = await supabase.from("material_sentences").insert(sentenceRows); if (error) throw error; }
-    const wordMap = new Map();
-    items.forEach((item) => String(item.source).split(/\s+/).forEach((word) => { const n = normalizeWord(word); if (!n) return; const existing = wordMap.get(n) || { source_word: word.replace(/^\p{P}+|\p{P}+$/gu, ""), translation_text: item.translation || null, frequency: 0 }; existing.frequency += 1; wordMap.set(n, existing); }));
-    const wordRows = [...wordMap.entries()].map(([normalized_word, row]) => ({ user_id: currentUser.id, user_language_id: languageRow.id, material_id: material.id, source_word: row.source_word, normalized_word, translation_text: row.translation_text, frequency: row.frequency }));
-    if (wordRows.length) { const { error } = await supabase.from("material_words").insert(wordRows); if (error) throw error; }
-    currentLanguageId = languageRow.id; currentLanguageName = languageRow.language_name;
-    renderStudyMaterial({ title: materialTitleEl.value || "Private lesson", language: languageRow.language_name, translationLanguage: translationLanguageEl.value || "English", items, words: wordRows });
-    await loadWordsForSelection(languageRow.id);
-    setStatus(`Loaded ${items.length} line(s) and ${wordRows.length} unique word(s).`);
-  }
-
-  async function renderUserLessonButtons() {
-    lessonsList.querySelectorAll(".lesson[data-user-lesson='1']").forEach((node) => node.remove());
-    const separator = lessonsList.querySelector(".sep");
-    userLanguages.forEach((lang) => {
-      const btn = document.createElement("button");
-      btn.className = "lesson"; btn.dataset.userLesson = "1"; btn.type = "button"; btn.textContent = `${lang.language_name} (latest material)`;
-      btn.addEventListener("click", async () => { try { await loadLatestMaterial(lang.id); toggleDrawer(false); } catch (error) { setStatus(error.message); } });
-      lessonsList.insertBefore(btn, separator || null);
-    });
-  }
-    
-  loadMaterialBtn?.addEventListener("click", async () => {
-    try {
-      setStatus("Saving material…");
-      const language = newPanel.hidden ? userLanguages.find((item) => String(item.id) === String(existingLanguageSelectEl.value)) : await ensureUserLanguage(newLanguageNameEl.value || "");
-      if (!language) throw new Error("Choose or create a language first.");
-      await ingestMaterialForLanguage(language);
-      await loadUserLanguages(); await renderUserLessonButtons();
-      openMode("existing"); existingLanguageSelectEl.value = language.id; materialTextEl.value = "";
-    } catch (error) { setStatus(error.message || "Failed to load material."); }
+    container.append(line);
   });
+}
 
-  startExistingLessonBtn?.addEventListener("click", async () => { try { if (!existingLanguageSelectEl.value) throw new Error("Select an existing language."); await loadLatestMaterial(existingLanguageSelectEl.value); setStatus("Material loaded. Choose focus words or let the app pick."); } catch (error) { setStatus(error.message || "Could not start lesson."); } });
-  wordSelectionListEl.addEventListener("change", updatePracticeControls);
-  clearWordsBtn.addEventListener("click", () => {
-    wordSelectionListEl.querySelectorAll("input:checked").forEach((input) => { input.checked = false; });
-    updatePracticeControls();
-  });
-  generateSessionBtn?.addEventListener("click", () => generateStudySession().catch((error) => setStatus(error.message || "Could not generate study session.")));
+function blank(container, icon, title, text, label, action) {
+  const block = element("div", null, "blank");
+  block.append($(`[data-mode="${icon}"] .ico`).cloneNode(true), element("h3", title), element("p", text, "muted"));
+  if (label) block.append(button(label, action));
+  container.replaceChildren(block);
+}
 
-  async function initPrivateSession() {
-    const { data: sessionData } = await supabase.auth.getSession();
-    currentUser = sessionData?.session?.user || null;
-    if (!currentUser) { setStatus("Please sign in to manage private sessions."); setPrivateSessionControlsDisabled(true); return; }
-    if (!(await currentUserCanUsePrivateSession())) { setStatus("Private sessions are currently limited to approved accounts. Ask the app owner to add your email."); setPrivateSessionControlsDisabled(true); return; }
-    setPrivateSessionControlsDisabled(false); await loadUserLanguages(); await renderUserLessonButtons(); openMode("new"); setStatus("Create a language or study an existing one.");
+function renderReader() {
+  const content = $("#reader-content");
+  if (current.items.length) renderLines(content, current.items);
+  else blank(content, "read", "Bring your own material", "Paste a passage, choose a file or load a text from a link.", "Import material", () => $("#import").click());
+}
+
+const practice = $("#practice-content");
+function focusIds() {
+  if (selected.size) return [...selected];
+  return current.words.slice(0, MAX_FOCUS).map(w => w.id);
+}
+
+function practiceHeading() {
+  const count = focusIds().length;
+  $("#practice-title").textContent = mode === "sentences" ? "Words in context" : "Retrieval questions";
+  $("#practice-help").textContent = count
+    ? `Generate a set of five using ${selected.size ? "the selected" : "the first " + count} ${count === 1 ? "word" : "words"}. Uses tokens.`
+    : "Add words to your language to start practicing.";
+  $("#generate span").textContent = "Generate " + mode;
+  $("#generate").disabled = !count;
+}
+
+function setMode(next) {
+  mode = next;
+  practice.className = "";
+  for (const tab of $("#activities").children) tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode));
+  $("#read").hidden = mode !== "read";
+  $("#practice").hidden = mode === "read";
+  $("#generate").hidden = mode === "cards";
+  renderWords();
+  if (mode === "read") return renderReader();
+  if (mode === "cards") return cards ? renderCard() : startCards();
+  practiceHeading();
+  if (!current[mode].length) {
+    const sentences = mode === "sentences";
+    return blank(practice, mode, sentences ? "See your words in use" : "Practice recalling your words",
+      sentences ? "Select up to five words. In each example, click any word to see or save its meaning."
+        : "Answer a mix of short questions, fill in gaps and translate in both directions.");
   }
+  if (mode === "questions") renderQuestion();
+  else {
+    practice.className = "lines";
+    renderLines(practice, current.sentences);
+  }
+}
 
- menuComeback?.addEventListener("click", () => { localStorage.removeItem("signed_out"); drawer?.classList.remove("open"); if (window.APP_CONFIG.COMEBACK_URL) window.location.href = window.APP_CONFIG.COMEBACK_URL; });
-  menuSignout?.addEventListener("click", async () => { await supabase.auth.signOut(); localStorage.setItem("signed_out", "1"); drawer?.classList.remove("open"); document.body.classList.add("signed-out"); alert("Signed out. Your study history stays on this device."); });
-  setPrivateSessionControlsDisabled(true);
-  initPrivateSession().catch((error) => { console.error(error); setStatus(`Could not initialize private sessions: ${error.message}`); });
+$("#activities").onclick = event => {
+  const tab = event.target.closest("button");
+  if (tab && tab.dataset.mode !== mode) setMode(tab.dataset.mode);
+};
+$("#generate").onclick = () => run("Generating " + mode + "…", async () => {
+  const data = await request(mode, { wordIds: focusIds(), materialId: current.materialId });
+  current[mode] = data.items;
+  if (mode === "questions") question = { index: 0, answer: "", revealed: false };
+  setMode(mode);
+});
+
+function reviewPanel(type, index, total) {
+  const panel = element("div", null, "review");
+  const progress = element("progress");
+  progress.max = total;
+  progress.value = index + 1;
+  progress.setAttribute("aria-label", type + " progress");
+  panel.append(element("div", `${type} ${index + 1} of ${total}`, "eyebrow"), progress);
+  practice.replaceChildren(panel);
+  return panel;
+}
+
+function renderQuestion() {
+  const item = current.questions[question.index];
+  if (!item) return blank(practice, "questions", "Set complete", "You’ve practiced all five prompts.", "Try again", () => {
+    question = { index: 0, answer: "", revealed: false };
+    renderQuestion();
+  });
+  const panel = reviewPanel("Question", question.index, current.questions.length);
+  const prompt = element("h3", item.question);
+  prompt.dir = "auto";
+  const input = element("textarea");
+  input.placeholder = "Type your answer or say it aloud";
+  input.dir = "auto";
+  input.setAttribute("aria-label", "Your answer");
+  input.value = question.answer;
+  input.oninput = () => { question.answer = input.value; };
+  panel.append(prompt, input);
+  if (!question.revealed) {
+    panel.append(button("Reveal answer", () => {
+      question.revealed = true;
+      renderQuestion();
+      $(".model-answer").focus();
+    }, "primary"));
+    return;
+  }
+  const answer = element("p", item.answer, "model-answer");
+  answer.dir = "auto";
+  answer.tabIndex = -1;
+  panel.append(element("small", "Example answer"), answer,
+    button(question.index + 1 === current.questions.length ? "Finish" : "Next question", () => {
+      question = { index: question.index + 1, answer: "", revealed: false };
+      renderQuestion();
+      practice.querySelector("textarea,button")?.focus();
+    }, "primary"));
+}
+
+function startCards() {
+  cards = { ...reviewQueue(current.words, selected), index: 0, revealed: false };
+  renderCard();
+}
+
+function renderCard() {
+  $("#practice-title").textContent = "Flashcards";
+  $("#practice-help").textContent = selected.size ? "Review your selection." :
+    cards.due ? `${cards.due} due or new. Review up to 10 at a time.` : "Practice any time, even before your next review.";
+  if (!cards.ids.length) return blank(practice, "cards", "Add a definition first",
+    "Every word with a definition becomes a flashcard. Open a word to enter its meaning or generate missing definitions.");
+  const word = current.byId.get(cards.ids[cards.index]);
+  if (!word) return blank(practice, "cards", "Review complete", "Your ratings are saved. Harder cards come back sooner.", "Review again", startCards);
+  const panel = reviewPanel("Card", cards.index, cards.ids.length);
+  const face = element("h3", word.source_word, "front");
+  face.dir = "auto";
+  panel.append(face);
+  if (!cards.revealed) {
+    panel.append(button("Show answer", () => {
+      cards.revealed = true;
+      renderCard();
+      $(".back").focus();
+    }, "primary"));
+    return;
+  }
+  const back = element("p", word.definition, "back");
+  back.dir = "auto";
+  back.tabIndex = -1;
+  const choices = element("div", null, "rating");
+  ["Easy", "Fairly easy", "Medium", "Hard", "Very hard"].forEach((label, i) => {
+    const score = i + 1;
+    const rate = button(score, () => run("Saving rating…", async () => {
+      const updated = await store.updateWord(word.id, { difficulty: score, reviewed_at: new Date().toISOString() });
+      Object.assign(word, updated);
+      cards.index++;
+      cards.revealed = false;
+      renderWords();
+      renderCard();
+    }));
+    rate.append(element("small", label));
+    choices.append(rate);
+  });
+  panel.append(back, element("strong", "How difficult was it?"), choices);
+  if (word.difficulty) panel.append(element("p", "Previous difficulty " + word.difficulty + " / 5", "muted"));
+}
+
+$("#tokens").onclick = () => {
+  openDialog("#usage-dialog");
+  refreshBudget();
+};
+$("#study-log").href = window.APP_CONFIG?.COMEBACK_URL || "./app.html";
+$("#signout").onclick = () => run("Signing out…", signOut);
+$("#retry").onclick = () => location.reload();
+
+async function init() {
+  const user = await authorize();
+  if (!user) {
+    $("#welcome-title").textContent = "Sign in to study";
+    $("#welcome-text").textContent = "Access your lessons, saved words and flashcards with an approved account.";
+    $("#signin").hidden = false;
+    $("#study-log").hidden = true;
+    return;
+  }
+  account = user;
+  watchAccount(user);
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+  store = studyStore(user);
+  editWord = wordEditor({ store, lesson: () => current, request, onSaved: savedWord });
+  $("#signout").hidden = false;
+  languages = await store.languages();
+  refreshBudget();
+  const lastLanguage = lastChoice("study-language-" + user);
+  if (languages.length) await chooseLanguage(languages.find(l => l.id === lastLanguage) || languages[0]);
+  else {
+    $("#welcome-title").textContent = "Choose your first language";
+    $("#welcome-text").textContent = "Turn a text or lesson into a word list, practice sentences and flashcards.";
+    $("#first-language").hidden = false;
+  }
+}
+
+init().catch(error => {
+  $("#welcome-title").textContent = "Couldn’t open private study";
+  $("#welcome-text").textContent = error.message;
+  $("#retry").hidden = false;
 });

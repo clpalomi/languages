@@ -1,108 +1,211 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Study Session</title>
-<style>
-:root{ --primary:#6d28d9; --primary-600:#7c3aed; --primary-400:#a78bfa; --accent:#22c55e; --bg-start:#f6f7ff; --bg-end:#f9fafb; --card-bg:rgba(255,255,255,.9); --radius:16px; --shadow-md:0 10px 30px rgba(17,24,39,.08); --muted:#6b7280; --border:#e5e7eb; --badge:#eef2ff; --text:#111827; --tap:48px; }
-  @media (prefers-color-scheme:dark){ :root{ --bg-start:#0f1117; --bg-end:#0b0e14; --card-bg:rgba(22,24,29,.78); --border:#2a2f39; --muted:#9aa3b2; --shadow-md:0 12px 40px rgba(0,0,0,.35); --badge:#151928; --text:#e5e7eb; } }
-  *,*::before,*::after{ box-sizing:border-box; }
-  body{ margin:0; padding:24px; min-height:100svh; font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--text); background:radial-gradient(1000px 600px at -10% -10%,#eef2ff 0%,transparent 60%),radial-gradient(900px 500px at 110% -20%,#fce7f3 0%,transparent 60%),linear-gradient(var(--bg-start),var(--bg-end)); }
-  .shell{ max-width:1280px; margin:0 auto; display:grid; gap:20px; grid-template-columns:1fr; align-items:start; }
-  @media (min-width:1060px){ .shell{ grid-template-columns:260px 1fr; } }
-  [hidden]{ display:none !important; }
-  :focus-visible{ outline:3px solid var(--primary-400); outline-offset:3px; }
-  button:disabled{ opacity:.55; cursor:not-allowed; }
-  @media (max-width:1059px){ .shell .side-panel{ position:static; } }
-  @media (max-width:520px){ body{ padding:12px; } }
-  .card{ border:1px solid var(--border); border-radius:24px; background:var(--card-bg); box-shadow:var(--shadow-md); backdrop-filter:blur(10px); }
-  .side-panel{ position:sticky; top:24px; display:grid; gap:14px; padding:18px; }
-  .brand-title{ margin:4px 0 0; font-size:28px; line-height:1; letter-spacing:-.05em; }
-  .hamburger,.menu-action,.lesson,.btn{ min-height:var(--tap); border-radius:12px; border:1px solid var(--border); background:rgba(255,255,255,.55); color:var(--text); font-weight:800; cursor:pointer; }
-  @media (prefers-color-scheme:dark){ .hamburger,.menu-action,.lesson,.btn{ background:rgba(17,19,24,.65); } }
-  .hamburger{ width:var(--tap); display:grid; place-items:center; }
-  .hamburger .bars{ width:24px; height:18px; position:relative; }
-  .hamburger .bars::before,.hamburger .bars::after,.hamburger .bar{ content:""; position:absolute; left:0; right:0; height:2px; background:currentColor; border-radius:2px; }
-  .hamburger .bar{ top:8px; }.hamburger .bars::before{ top:0; }.hamburger .bars::after{ bottom:0; }
-  .drawer{ display:none; }.drawer.open{ display:block; }.lessons{ display:grid; gap:8px; }.lesson,.menu-action{ width:100%; padding:0 12px; text-align:left; }.sep{ border:0; border-top:1px solid var(--border); width:100%; }
-  .page{ display:grid; gap:20px; }
-  .hero{ padding:24px; display:grid; gap:16px; background:linear-gradient(135deg,color-mix(in srgb,var(--primary-400) 13%,transparent),color-mix(in srgb,var(--accent) 8%,transparent)); }
-  .hero h1{ margin:0; font-size:clamp(30px,5vw,46px); line-height:1.1; letter-spacing:-.045em; }
-  .hero p{ margin:0; color:var(--muted); max-width:74ch; line-height:1.65; }
-  .flow-card,.reader-card{ padding:24px; }
-  h2,h3{ margin:0; letter-spacing:-.03em; }.muted{ color:var(--muted); font-size:13px; line-height:1.5; }.row{ display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
-  .btn{ display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:0 14px; }.btn.primary,.btn.active{ border-color:transparent; background:linear-gradient(180deg,var(--primary-600),var(--primary)); color:#fff; }
-  .grid{ display:grid; gap:14px; margin-top:16px; }.two{ grid-template-columns:1fr; } @media (min-width:760px){ .two{ grid-template-columns:1fr 1fr; } }
-  .field{ display:grid; gap:7px; }.field label{ font-size:12px; font-weight:900; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
-  input,select,textarea{ width:100%; border:1px solid var(--border); border-radius:14px; padding:12px 14px; background:color-mix(in srgb,var(--card-bg) 84%,transparent); color:var(--text); font:inherit; }
-  textarea{ resize:vertical; min-height:150px; }.status{ margin:12px 0 0; padding:12px; border:1px solid color-mix(in srgb,var(--accent) 28%,transparent); background:color-mix(in srgb,var(--accent) 8%,transparent); border-radius:12px; }
-  .reader-head{ display:flex; justify-content:space-between; gap:16px; align-items:flex-start; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:16px; }
-  .meta{ color:var(--muted); font-size:13px; margin-top:4px; }.study-reader{ display:grid; gap:12px; }
-  .study-line{ display:grid; grid-template-columns:auto 1fr; gap:12px; padding:14px; border:1px solid var(--border); border-radius:16px; background:color-mix(in srgb,#000 3%,transparent); }
-  .line-number{ width:30px; height:30px; display:grid; place-items:center; border-radius:999px; background:var(--badge); color:var(--primary-600); font-weight:900; font-size:12px; }
-  .study-line p{ margin:0; line-height:1.8; }.translation-line{ grid-column:2; color:var(--muted); font-size:14px; }
-  .word-token{ position:relative; display:inline; border:0; padding:1px 2px; margin:0; border-radius:6px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
-  .word-token:hover{ background:color-mix(in srgb,var(--primary-400) 22%,transparent); }
-  .word-bubble,.grammar-box{ position:absolute; z-index:5; left:0; bottom:calc(100% + 8px); min-width:220px; display:grid; gap:8px; padding:12px; border:1px solid var(--border); border-radius:14px; background:var(--card-bg); box-shadow:var(--shadow-md); font-family:Inter,system-ui,sans-serif; line-height:1.35; }
-  .word-bubble::after{ content:""; position:absolute; left:0; right:0; bottom:-12px; height:14px; }
-  .grammar-box{ z-index:6; bottom:auto; top:calc(100% + 8px); min-width:min(560px,86vw); max-width:min(720px,92vw); padding:18px; }.grammar-box pre{ margin:0; white-space:pre-wrap; color:var(--muted); font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; }.grammar-close{ position:absolute; top:6px; right:8px; border:0; background:transparent; color:var(--muted); font-size:18px; cursor:pointer; }.word-bubble span{ color:var(--muted); font-size:13px; }.bubble-actions{ display:flex; gap:6px; flex-wrap:wrap; }.bubble-actions button{ border:1px solid var(--border); border-radius:999px; padding:6px 9px; background:transparent; color:var(--primary-600); font-weight:800; cursor:pointer; }
-  .token-counter{ display:grid; gap:3px; padding:10px 12px; border:1px solid var(--border); border-radius:14px; background:color-mix(in srgb,var(--primary-400) 9%,transparent); }.token-counter span{ color:var(--muted); font-size:11px; font-weight:900; letter-spacing:.12em; text-transform:uppercase; }.token-counter strong{ font-size:22px; }
-  .word-selection{ margin-top:16px; padding:14px; border:1px solid var(--border); border-radius:16px; background:color-mix(in srgb,var(--primary-400) 7%,transparent); }
-  .word-selection-list{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); gap:8px; max-height:240px; overflow:auto; padding:4px; }
-  .word-choice{ display:grid; grid-template-columns:auto 1fr; gap:3px 8px; align-items:center; padding:9px; border:1px solid var(--border); border-radius:12px; background:color-mix(in srgb,var(--card-bg) 84%,transparent); }
-  .word-choice input{ width:auto; accent-color:var(--primary); }
-  .word-selection .reader-head{ flex-wrap:wrap; }
-  .practice-prep,.practice-exercises{ max-width:70ch; }
-  .practice-prep p,.practice-exercise p{ line-height:1.6; margin:8px 0 16px; }
-  .focus-words{ display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 20px; }
-  .focus-words div{ padding:8px 12px; background:var(--badge); border-radius:10px; }
-  .focus-words dt{ font-weight:700; }
-  .focus-words dd{ margin:2px 0 0; color:var(--muted); }
-  .practice-exercises{ margin-top:24px; }
-  .practice-list{ display:grid; gap:12px; padding-inline-start:24px; }
-  .practice-exercise{ border:1px solid var(--border); border-radius:14px; padding:14px; }
-  .practice-exercise h4{ margin:0; }
-  .practice-exercise label{ display:block; margin-bottom:6px; font-weight:600; font-size:14px; }
-  .practice-exercise textarea{ min-height:68px; }
-  .practice-exercise summary{ cursor:pointer; padding:12px 0; }
-  .word-choice small{ grid-column:2; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-</style>
-<script type="module" src="./js/session-page.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/png" href="./images/favicon.png">
+  <link rel="stylesheet" href="./css/session.css">
+  <title>Private study · Language Study Log</title>
+  <script type="module" src="./js/session-page.js"></script>
 </head>
 <body>
-  <div class="shell">
-    <aside class="card side-panel" aria-label="Private session navigation">
-      <div class="brand-title">Private study</div>
-      <button id="menu-btn" class="hamburger" aria-expanded="false" aria-controls="lesson-drawer" aria-label="Open lessons"><span class="bars"><span class="bar"></span></span></button>
-      <nav id="lesson-drawer" class="drawer" aria-label="Lessons"><div class="lessons" id="lessons-list"><hr class="sep"><button class="menu-action" id="menu-comeback">Back to study log</button><button class="menu-action" id="menu-signout">Sign out</button></div></nav><div class="token-counter" aria-live="polite"><span>Tokens used on this page</span><strong id="session-token-count">0</strong></div>
-    </aside>
-    <main class="page" id="main">
-      <section class="card hero"><h1>Practice with sentences</h1><p>Start with a few words and one grammar pattern. Read a worked example, then translate and write short sentences yourself.</p></section>
-      <section class="card flow-card" aria-labelledby="private-session-heading">
-        <h2 id="private-session-heading">Choose study material</h2>
-        <div class="row" style="margin-top:14px;"><button class="btn" id="mode-new-language" aria-pressed="false">Start a new language</button><button class="btn" id="mode-existing-language" aria-pressed="false">Use a saved language</button></div>
-        <div id="panel-new-language" class="grid" hidden><div class="field"><label for="new-language-name">Language name</label><input id="new-language-name" type="text" placeholder="e.g., Georgian"/></div></div>
-        <div id="panel-existing-language" class="grid" hidden><div class="field"><label for="existing-language-select">Your languages</label><select id="existing-language-select"><option value="">Select a language</option></select></div><button class="btn primary" id="start-existing-lesson" type="button">Load latest material</button></div>
-        <div class="grid two"><div class="field"><label for="material-title">Material / lesson title</label><input id="material-title" type="text" placeholder="e.g., Restaurant phrases"/></div><div class="field"><label for="translation-language">Translation language</label><input id="translation-language" type="text" value="English"/></div><div class="field"><label for="material-type">Material type</label><select id="material-type"><option value="mixed">Words and sentences</option><option value="word_list">Word list</option><option value="sentence_list">Sentence list</option><option value="short_story">Short story</option></select></div></div>
-        <div class="field" style="margin-top:14px;"><label for="material-text">Load material</label><textarea id="material-text" placeholder="One item per line. Use original | translation, original => translation, or a tab. Complete sentences and short-story lines are supported."></textarea><p class="muted">Example: წყალი | water</p></div>
-        <div class="row" style="margin-top:12px;"><button class="btn primary" id="load-material">Save and load material</button></div>
-        <section id="word-selection" class="word-selection" hidden aria-labelledby="word-selection-title">
-          <div class="reader-head">
-            <div>
-              <h3 id="word-selection-title">Choose focus words</h3>
-              <p class="muted">Pick up to five words, or leave them unchecked to choose automatically.</p>
-              <p class="muted" id="practice-word-count" aria-live="polite">0 of 5 selected</p>
-              <p class="muted" id="practice-remaining" aria-live="polite">5 generation attempts per day. Practice after generation uses no tokens.</p>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1Zm0 0v15"/></symbol>
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.5" ry="9.5"/><path d="M3 12h18"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol>
+    <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4M12 3v12M6.5 8.5 12 3l5.5 5.5"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 4 13C-3 5 7 0 12 6c5-6 15-1 8 7Z"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 5.5 5.5"/></symbol>
+    <symbol id="cards" viewBox="0 0 24 24"><rect x="6" y="7" width="16" height="13" rx="2"/><path d="M17 4 4 2.7a2 2 0 0 0-2 2L1 15l2 .4"/></symbol>
+    <symbol id="messages" viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4v-4l-1-2V5a2 2 0 0 1 2-2Zm3 5h10M7 13h7"/></symbol>
+    <symbol id="questions" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.83q-1 .4-1 2M12 17h.01"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="m10 4 2.3 7L19 13l-6.7 2.3L10 22l-2.3-6.7L1 13l6.7-2ZM19 2v6m-3-3h6"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-5-2 3-3a5 5 0 1 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <h1>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 40 40">
+          <rect x="1" y="1" width="38" height="38" rx="12" fill="currentColor"/>
+          <path d="M9 12q6-1 10 3v15q-4-4-10-3zm22 0q-6-1-10 3v15q4-4 10-3z" fill="white"/>
+          <path d="M25 10v10l2-1.6 2 1.6V9z" fill="#ffbe76"/>
+        </svg>
+        Private study
+      </h1>
+      <label id="language-picker" class="picker" hidden>
+        <svg class="ico"><use href="#globe"/></svg>
+        <span id="language-label"></span><svg class="ico small"><use href="#down"/></svg>
+        <select id="language" aria-label="Language to learn"></select>
+      </label>
+      <div class="account">
+        <button class="budget plain" id="tokens" title="See token limits" hidden>
+          <span><strong id="session-token-count">—</strong> <span id="token-limit"></span> tokens</span>
+          <progress id="token-progress" aria-label="Session tokens used"></progress>
+        </button>
+        <a class="plain" id="study-log" href="./app.html"><svg class="ico"><use href="#back"/></svg>Study log</a>
+        <button id="signout" class="icon-button plain" title="Sign out" aria-label="Sign out" hidden><svg class="ico"><use href="#exit"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="welcome banner" id="welcome" aria-labelledby="welcome-title">
+      <div>
+        <h2 id="welcome-title">Private study</h2>
+        <p id="welcome-text" role="status">Checking access…</p>
+        <a id="signin" class="button primary" href="./index.html?next=./session.html" hidden>Sign in</a>
+        <button id="first-language" class="primary" hidden><svg class="ico"><use href="#plus"/></svg>Add language</button>
+        <button id="retry" hidden>Try again</button>
+      </div>
+    </section>
+    <div id="workspace" hidden>
+      <div class="toolbar">
+        <label class="picker lesson">
+          <svg class="ico"><use href="#book"/></svg>
+          <span id="lesson-label"></span><svg class="ico small"><use href="#down"/></svg>
+          <select id="lesson" aria-label="Current lesson"></select>
+        </label>
+        <button id="import" class="primary"><svg class="ico"><use href="#upload"/></svg>Import material</button>
+      </div>
+
+      <div class="layout">
+        <aside>
+          <section class="panel vocabulary" aria-labelledby="words-title">
+            <div class="row">
+              <h2 id="words-title">My words <span id="word-count" class="badge"></span></h2>
+              <button id="add-word" class="icon-button" aria-label="Add word" title="Add word"><svg class="ico"><use href="#plus"/></svg></button>
+              <button id="toggle-words" class="plain" aria-expanded="false" aria-controls="words-body">Show</button>
             </div>
-            <div class="row"><button class="btn" id="clear-words" type="button">Clear selection</button><button class="btn primary" id="generate-session" type="button">Generate practice</button></div>
+            <div id="words-body">
+              <label class="search"><svg class="ico"><use href="#icon-search"/></svg><input type="search" id="search" aria-label="Search words" placeholder="Search words"></label>
+              <div class="row selection">
+                <span id="selection-count" aria-live="polite"></span>
+                <button class="plain" id="clear-selection" type="button">Clear</button>
+              </div>
+              <div id="word-list"></div>
+              <button id="more-words" class="plain full">Show more<svg class="ico small"><use href="#down"/></svg></button>
+              <button id="define" class="full" hidden><svg class="ico"><use href="#spark"/></svg><span></span></button>
+            </div>
+          </section>
+          <div class="donate">
+            <svg class="ico"><use href="#heart"/></svg>
+            <div><strong>Donations</strong><small>Currently unavailable</small></div>
+            <button disabled>Donate</button>
           </div>
-          <div class="word-selection-list" id="word-selection-list"></div>
+        </aside>
+
+        <section class="panel study" aria-label="Study activities">
+          <nav id="activities" aria-label="Study activities">
+            <button class="plain" data-mode="read" aria-pressed="true"><svg class="ico"><use href="#book"/></svg>Read</button>
+            <button class="plain" data-mode="sentences" aria-pressed="false"><svg class="ico"><use href="#messages"/></svg>Sentences</button>
+            <button class="plain" data-mode="questions" aria-pressed="false"><svg class="ico"><use href="#questions"/></svg>Questions</button>
+            <button class="plain" data-mode="cards" aria-pressed="false"><svg class="ico"><use href="#cards"/></svg>Flashcards</button>
+          </nav>
+          <section id="read">
+            <div class="banner">
+              <div>
+                <div class="eyebrow" id="reader-meta"></div>
+                <h2 id="reader-heading" dir="auto"></h2>
+                <p id="read-help"></p>
+              </div>
+            </div>
+            <div id="reader-content" class="lines"></div>
+          </section>
+          <section id="practice" hidden>
+            <div class="practice-head">
+              <div>
+                <h2 id="practice-title"></h2>
+                <p class="muted" id="practice-help"></p>
+              </div>
+              <button class="primary" id="generate"><svg class="ico"><use href="#spark"/></svg><span></span></button>
+            </div>
+            <div id="practice-content"></div>
+          </section>
         </section>
-        <p class="status muted" id="private-session-status" aria-live="polite"></p>
-      </section>
-      <article class="card reader-card" id="reader-page" aria-labelledby="reader-heading"><div class="reader-head"><div><h2 id="reader-heading" tabindex="-1">No material loaded</h2><div class="meta" id="reader-meta">Create or select a language to begin</div></div></div><div id="reader-content"><p class="muted">Loaded words and sentences will appear here. Click any word to open its translation bubble.</p></div></article>
-    </main>
-  </div>
+      </div>
+    </div>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+  </main>
+
+  <dialog id="language-dialog" aria-labelledby="language-title">
+    <div class="row"><h2 id="language-title">Add language</h2><button class="close" aria-label="Close">×</button></div>
+    <form id="language-form">
+      <label>Language to learn<input id="new-language" required maxlength="64" placeholder="e.g. Georgian" autofocus></label>
+      <button class="primary">Add language</button>
+    </form>
+    <p class="feedback" role="status"></p>
+  </dialog>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <div class="row"><h2 id="import-title">Import material</h2><button class="close" aria-label="Close">×</button></div>
+    <form id="import-form">
+      <div class="columns">
+        <label>Lesson title<input id="material-title" maxlength="150" placeholder="Optional" autofocus></label>
+        <label>Definitions in<input id="translation-language" maxlength="64" required value="English"></label>
+      </div>
+      <div class="tools">
+        <button type="button" id="open-file"><svg class="ico"><use href="#upload"/></svg>Choose file</button>
+        <input type="file" id="file" accept=".txt,.md,.tsv" hidden>
+        <button type="button" id="open-link" aria-expanded="false" aria-controls="url-box"><svg class="ico"><use href="#link"/></svg>From URL</button>
+      </div>
+      <div id="url-box" hidden>
+        <div class="tools"><input aria-label="Document URL" id="url" placeholder="https://…" inputmode="url"><button type="button" id="load-url">Load text</button></div>
+        <small>Use a direct HTTPS link that allows browser access.</small>
+      </div>
+      <label><span id="text-label">Lesson text</span>
+        <textarea id="material-text" dir="auto" rows="7" placeholder="Paste text or a lesson here. You can include translations, one pair per line.&#10;&#10;agua | water&#10;Quiero agua. | I want water." required></textarea>
+        <small>UTF-8 TXT, MD or TSV · Up to 48 KiB and 1,200 target words.</small>
+      </label>
+      <small>Import saves the lesson to your library for free. Only Generate buttons send study text to OpenAI and use tokens.</small>
+      <button class="primary">Save lesson</button>
+    </form>
+    <p class="feedback" role="status"></p>
+  </dialog>
+
+  <dialog id="word-dialog" aria-labelledby="word-heading">
+    <div class="row"><h2 id="word-heading" dir="auto"></h2><button class="close" aria-label="Close">×</button></div>
+    <button id="surface" class="plain" hidden></button>
+    <form id="word-form">
+      <label id="new-word-label">Word<input id="new-word" dir="auto" maxlength="128"></label>
+      <label><span id="definition-label"></span><textarea id="definition" dir="auto" maxlength="500" rows="2" placeholder="Enter a meaning or generate one"></textarea></label>
+      <div class="tools">
+        <button type="button" id="lookup"><svg class="ico"><use href="#spark"/></svg>Generate definition</button>
+        <button class="primary" id="save-word">Save word</button>
+      </div>
+    </form>
+    <p class="feedback" role="status"></p>
+    <div id="grammar" hidden>
+      <h3>Grammar tables</h3>
+      <div class="tools" id="saved-tables"></div>
+      <form id="grammar-form">
+        <label>Table type
+          <select id="kind">
+            <option value="conjugation">Conjugation</option>
+            <option value="declension">Declension</option>
+            <option value="forms">Word forms</option>
+            <option value="usage">Usage and patterns</option>
+          </select>
+        </label>
+        <label id="tense-label">Tenses<input id="tenses" value="Present" maxlength="250"><small>Separate up to six tenses with commas.</small></label>
+        <label>Extra detail (optional)<input id="detail" maxlength="100" placeholder="e.g. polite forms, classifiers or readings"></label>
+        <button type="button" id="make-table"><svg class="ico"><use href="#spark"/></svg><span>Generate table</span></button>
+        <small>New tables use tokens. Saved tables open for free.</small>
+      </form>
+      <div id="table-result"></div>
+    </div>
+    <small id="save-hint">Save this word to make a grammar table.</small>
+  </dialog>
+
+  <dialog id="usage-dialog" aria-labelledby="usage-title">
+    <div class="row"><h2 id="usage-title">Token usage</h2><button class="close" aria-label="Close">×</button></div>
+    <p id="budget-detail"></p>
+    <p>Pending requests count against your budget. An unconfirmed request keeps its full reservation. Limits reset at midnight UTC. Tabs share a sign-in session. A second limit covers all your sessions today.</p>
+    <p>Generate buttons send selected words and relevant study text to OpenAI. AI can make mistakes. Check important meanings and forms.</p>
+    <p>Reading, typing, reviewing cards and opening saved tables use no tokens.</p>
+  </dialog>
 </body>
 </html>

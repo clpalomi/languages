@@ -5,8 +5,10 @@ Language learning
 - License: [Business Source License 1.1](./LICENSE) (non-production). Production use requires a [Commercial License](./COMMERCIAL_LICENSE.md).
 
 ## Private sessions
-- [Private-session design](./docs/private-sessions-redesign.md)
-- For sentence practice, apply [the quota migration](./supabase/migrations/20261118000100_private_practice_quota.sql) before deploying the updated `generate-study-session` Edge Function. Each account gets five generation attempts per UTC day. Reviewing examples and entering answers run in the browser without additional model requests.
+
+The [private study guide](./docs/private-sessions-redesign.md) covers lesson formats, vocabulary, grammar, recall practice, token budgets and testing.
+
+For an existing installation, apply [the private study migration](./supabase/migrations/20261118000200_private_study.sql), deploy the updated `generate-study-session` Edge Function, then publish the static files together. Fresh installations also need the base schema first. Keep the OpenAI key and Supabase service role in the Edge Function environment.
 
 ## Supabase block history table
 
