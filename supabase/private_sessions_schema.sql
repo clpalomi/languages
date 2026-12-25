@@ -46,13 +46,11 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
-    select 1
-    from public.private_session_access access
-    where access.email = nullif(auth.jwt() ->> 'email', '')::citext
-      and access.active = true
+    select 1 from public.private_session_access a
+    where a.active and lower(a.email::text) = lower(nullif(auth.jwt() ->> 'email', ''))
   );
 $$;
 
@@ -277,11 +275,18 @@ revoke all on public.language_lessons from anon;
 revoke all on public.generated_study_sessions from anon;
 
 grant select, insert, update, delete on public.user_languages to authenticated;
-grant select, insert on public.language_materials to authenticated;
-grant select, insert, update, delete on public.material_sentences to authenticated;
-grant select, insert, update, delete on public.material_words to authenticated;
-grant select on public.language_lessons to authenticated;
-grant select, insert on public.generated_study_sessions to authenticated;
+grant select on public.language_materials, public.material_sentences, public.material_words,
+  public.language_lessons, public.generated_study_sessions to authenticated;
+
+-- A re-run after the study migration must not restore direct browser writes.
+do $$
+begin
+  if to_regclass('public.study_words') is null then
+    grant insert on public.language_materials, public.generated_study_sessions to authenticated;
+    grant insert, update, delete on public.material_sentences, public.material_words to authenticated;
+  end if;
+end;
+$$;
 
 -- Language block history for the 20×20 visualization grid.
 -- Run this section in the Supabase SQL editor before using the updated
