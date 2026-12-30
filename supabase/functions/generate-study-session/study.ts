@@ -25,6 +25,7 @@ const base = z.object({
 });
 const ids = z.array(z.uuid()).min(1);
 const requestSchema = z.discriminatedUnion("action", [
+  base.extend({ action: z.literal("translate"), materialId: z.uuid(), positions: z.array(z.int().nonnegative()).min(1).max(20) }),
   base.extend({ action: z.literal("lookup"), word: text(128), context: z.string().max(2000).optional() }),
   base.extend({ action: z.literal("define"), wordIds: ids.max(20), materialId: z.uuid().nullish() }),
   base.extend({
@@ -94,6 +95,7 @@ const definition = z.object({ definition: text(500), part_of_speech: text(64) })
 const wordIndex = z.number().int().min(1).max(20);
 const question = z.object({ question: text(500), answer: text(500) });
 const outputs = {
+  translate: z.object({ translations: z.array(text(24000)).min(1).max(20) }),
   lookup: definition,
   define: z.object({ items: z.array(definition.extend({ index: wordIndex })).min(1).max(20) }),
   sentences: z.object({
@@ -115,6 +117,7 @@ const outputs = {
 };
 
 const tasks = {
+  translate: "Translate each complete line naturally into English. Return one string per line in the same order.",
   lookup:
     "Give a brief definition of the one word in context, plus an English part_of_speech label such as verb or noun.",
   define:
@@ -127,7 +130,7 @@ const tasks = {
     "Build one compact table for the word in the requested language and sense. Honor kind, detail and all requested tenses when applicable. Identify the lemma and show natural forms. For conjugations show persons or appropriate categories by tense. For declensions include cases by number. For forms or usage adapt to the language (e.g. classifiers, readings, aspect, register or example phrases). If a category does not exist, explain briefly in a row and give relevant usage instead. Every row has exactly as many cells as columns. Use a dash for any missing form. Translate labels into the translation language.",
 };
 
-const maxOutput = { lookup: 300, define: 2600, sentences: 1400, questions: 1200, grammar: 3200 };
+const maxOutput = { translate: 4096, lookup: 300, define: 2600, sentences: 1400, questions: 1200, grammar: 3200 };
 
 function modelRequest(env: Env, action: StudyRequest["action"], input: object) {
   const model = env.get("OPENAI_MODEL") || "gpt-5.4-mini";
@@ -257,8 +260,21 @@ async function study(
     return outputs.lookup.parse(raw);
   }
 
+  if (params.action === "translate") {
+    const { data: lesson } = await user.from("language_materials").select("id")
+      .eq("user_id", userId).eq("user_language_id", userLanguageId).eq("id", params.materialId).single();
+    if (!lesson) throw new Problem("Choose a lesson in your current language.");
+    const { data: lines, error } = await user.from("material_sentences").select("position,source_text")
+      .eq("user_id", userId).eq("material_id", params.materialId).in("position", params.positions).order("position");
+    if (error || !lines || lines.length !== params.positions.length ||
+        lines.some((line, i) => line.position !== params.positions[i])) throw new Problem("Choose valid lesson lines.");
+    const result = outputs.translate.parse(await request({ lines: lines.map(line => line.source_text), translationLanguage: "English" }));
+    if (result.translations.length !== lines.length) throw new Problem("Incomplete translation.", 502);
+    return result;
+  }
+
   const { data, error: wordError } = await user.from("study_words")
-    .select("id,source_word,definition,part_of_speech")
+    .select("id,source_word,normalized_word,definition,part_of_speech")
     .eq("user_id", userId).eq("user_language_id", userLanguageId)
     .eq("translation_language", translationLanguage).in("id", params.wordIds);
   if (wordError) throw wordError;
@@ -333,6 +349,15 @@ async function study(
     return { table, cached: false };
   }
 
+  if (params.action === "sentences") {
+    if (!params.materialId) throw new Problem("Choose a lesson first.");
+    const keys = (data ?? []).map(word => word.normalized_word);
+    const { data: members, error } = await user.from("material_words").select("normalized_word")
+      .eq("user_id", userId).eq("material_id", params.materialId).in("normalized_word", keys);
+    if (error || keys.some(key => !members?.some(row => row.normalized_word === key))) {
+      throw new Problem("Choose words from this lesson.");
+    }
+  }
   const raw = await request({ words: vocabulary.map((word, i) => ({ index: i + 1, ...word })) });
   const items = params.action === "questions"
     ? Object.values(outputs.questions.parse(raw))

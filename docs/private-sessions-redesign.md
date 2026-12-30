@@ -3,12 +3,14 @@
 ## Study a lesson
 
 1. Open **Start Private Session** in the study log. Choose a language at the top or add one by name. Use **My lessons** to revisit an import. The tab remembers the last language and lesson IDs when session storage is available.
-2. Use **Import material** to paste text, open a local file or load a direct HTTPS link. Review the text and choose the definition language. English is the starting default.
-3. Open a word in the reader or in **My words**. Type a definition or choose **Generate definition**, check it and save. Each defined word becomes a flashcard. The Generate button below the list fills up to 20 missing definitions in one batch. Selecting words limits that batch to the selection.
-4. Check up to five words for **Sentences** or **Questions**. With no selection, the app uses the first five words. Choose **Generate** for a fresh set. Returning to a lesson reopens its latest sets for free.
+2. Use **New lesson** to paste text, open a local file or load a direct HTTPS link. Review the text and choose the definition language. English is the starting default.
+3. Open a word in the reader or in **Lesson words**. Type a definition or choose **Generate definition**, check it and save. Each defined word becomes a flashcard. The Generate button below the list fills up to 20 missing definitions in one batch. Selecting words limits that batch to the selection.
+4. Check up to five words for **Sentences** or **Questions**. With no selection, the app uses the first five words in the lesson. Choose **Generate** for a fresh set. Returning to a lesson reopens its latest sets for free.
 5. Click any word in a sentence. The focus word appears in bold purple. An inflection can open its original card and you can save the displayed form separately. Open a saved word to see its grammar tables. Conjugation starts with the present tense and accepts up to six comma-separated tenses. Use **Declension** for cases, **Word forms** for alternatives such as readings, or **Usage and patterns** for classifiers and register. Add a short instruction when needed.
 6. In **Questions**, try to recall the answer before revealing an example. You can type or answer aloud. Each set mixes short answers, a gap to fill and translation in both directions. Your typed answers stay in the page.
 7. In **Flashcards**, recall the meaning, reveal it and rate difficulty from 1 (easy) to 5 (very hard). Choosing a word lets you revisit and rerate it early. With no selection, reviews prioritize overdue and new cards in groups of up to ten. If none are due, you can still review.
+
+Open **My words** for the full language list or flip through its flashcards. The × beside **My lessons** deletes the selected lesson and keeps the vocabulary. The language menu offers permanent deletion after two confirmations.
 
 The simple schedule uses the last rating and review time. Ratings 1 through 5 correspond to 14 days, 7 days, 3 days, 1 day and 10 minutes respectively. It takes inspiration from the Anki manual on [active recall and spacing](https://docs.ankiweb.net/background.html) and [showing the answer before rating](https://docs.ankiweb.net/studying.html). The interface follows W3C guidance on [visible focus](https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html) and [target size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html).
 
@@ -26,7 +28,7 @@ Each line can be plain text or a pair. Use a pipe, a tab or `=>` as a separator.
 
 A sentence translation stays with that line. Only standalone word translations supply definitions directly. The browser uses Unicode word segmentation when available. Some languages and compounds may need manual corrections.
 
-Only **Generate** actions contact OpenAI. These can send the selected words, meanings, requested table options and short excerpts for definitions. The Edge Function uses the Responses API with `store: false`. Review the provider’s [data controls](https://platform.openai.com/docs/guides/your-data) before using sensitive text. Check generated meanings and grammar for errors.
+**Translate sentence** and **Translate whole lesson** send lines missing English translations to OpenAI. **Generate** actions also contact OpenAI. These can send the selected words, meanings, requested table options and short excerpts for definitions. The Edge Function uses the Responses API with `store: false`. Review the provider’s [data controls](https://platform.openai.com/docs/guides/your-data) before using sensitive text. Check generated meanings and grammar for errors.
 
 The disabled donation box has no link, payment SDK, tracking, collection form or tax claims. Before enabling donations, review the applicable license, local fundraising and tax obligations, disclosures, privacy terms and payment provider requirements.
 
@@ -34,7 +36,7 @@ The disabled donation box has no link, payment SDK, tracking, collection form or
 
 The migration changes write permissions. Coordinate these updates so older clients do not keep trying to write imports directly.
 
-1. On a fresh project, run [the base schema](../supabase/private_sessions_schema.sql) in Supabase SQL Editor and then apply the migrations in filename order. On an existing installation with the base schema, apply [20261118000200_private_study.sql](../supabase/migrations/20261118000200_private_study.sql) once. The old attempt quota may stay in place. This version uses token limits instead.
+1. On a fresh project, run [the base schema](../supabase/private_sessions_schema.sql) in Supabase SQL Editor and then apply the migrations in filename order. On an existing installation with the base schema, apply [20261118000200_private_study.sql](../supabase/migrations/20261118000200_private_study.sql) once, followed by [lesson deletion](../supabase/migrations/20261118000300_private_lesson_delete.sql). The old attempt quota may stay in place. This version uses token limits instead.
 2. Check that `private_session_access` has only the intended tester active. Use the account’s verified sign-in email. Keep access checks and row-level security enabled.
 3. Set `OPENAI_API_KEY` in Supabase Edge Function secrets. Supabase provides `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`. Only the public URL and browser key belong in `js/constants.js`. The default is [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini). Remove an old `OPENAI_MODEL` override or set it to the intended Responses model with Structured Outputs support. An optional integer `OPENAI_MAX_TOKENS` of at least 16 can lower the per-response cap. A low value may truncate entire sets.
 4. Deploy from the repository root with a linked Supabase project.

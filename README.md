@@ -8,7 +8,11 @@ Language learning
 
 The [private study guide](./docs/private-sessions-redesign.md) covers lesson formats, vocabulary, grammar, recall practice, token budgets and testing.
 
-For an existing installation, apply [the private study migration](./supabase/migrations/20261118000200_private_study.sql), deploy the updated `generate-study-session` Edge Function, then publish the static files together. Fresh installations also need the base schema first. Keep the OpenAI key and Supabase service role in the Edge Function environment.
+For an existing installation, apply [the private study migration](./supabase/migrations/20261118000200_private_study.sql) followed by [lesson deletion](./supabase/migrations/20261118000300_private_lesson_delete.sql), deploy the updated `generate-study-session` Edge Function, then publish the static files together. Fresh installations also need the base schema first. Keep the OpenAI key and Supabase service role in the Edge Function environment.
+
+My words combines all definition languages for the current language. Deleting a lesson preserves study words and review history. Deleting a private language removes its lessons, vocabulary, grammar and practice records. The separate study log and account-wide token usage remain intact.
+
+Translation reuses supplied English lines. Missing translations use the existing token budget in batches of up to 20 lines and remain available until the lesson changes.
 
 ## Supabase block history table
 

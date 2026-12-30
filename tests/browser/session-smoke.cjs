@@ -182,6 +182,37 @@ async function testStudy(browser, url) {
   assert.deepEqual(errors, []);
 }
 
+async function testLibrary(browser, url) {
+  const page = await browser.newPage();
+  const db = await mockStudy(page);
+  db.material_sentences[1].translation_text = null;
+  await page.goto(url);
+  await page.locator(".translate").first().click();
+  assert.equal(db.calls.length, 0);
+  await page.locator("#translate-all").click();
+  await page.locator(".line").nth(1).getByText("English line 1").waitFor();
+  assert.deepEqual(db.calls[0].positions, [1]);
+  await page.locator("#delete-lesson").click();
+  await page.locator("#confirm-remove").click();
+  await page.locator("#delete-lesson").waitFor({ state: "hidden" });
+  await page.locator("#my-words").click();
+  assert.equal(await page.locator("#library-content .row").count(), db.study_words.length);
+  await page.locator("#library-toggle").click();
+  const card = page.locator(".flip");
+  const front = await card.textContent();
+  await card.click();
+  assert.notEqual(await card.textContent(), front);
+  await page.locator("#library .close").click();
+  await page.locator("#language").selectOption("delete");
+  await page.locator("#confirm-remove").click();
+  await page.getByText(/cannot be undone/).waitFor();
+  assert.equal(db.user_languages.length, 1);
+  await page.locator("#confirm-remove").click();
+  await page.locator("#first-language").waitFor();
+  assert.equal(db.user_languages.length, 0);
+  await page.close();
+}
+
 async function run() {
   const executablePath = process.env.CHROMIUM_PATH || (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
   const browser = await chromium.launch({ executablePath });
@@ -189,6 +220,7 @@ async function run() {
   try {
     await testAccess(browser, server.url);
     await testMobile(browser, server.url);
+    await testLibrary(browser, server.url);
     await testStudy(browser, server.url);
     console.log("Private study browser smoke test passed.");
   } finally {

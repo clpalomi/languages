@@ -34,15 +34,16 @@ function request(action, params) {
 }
 
 function indexWords() {
-  current.byKey = new Map(current.words.map(w => [w.normalized_word, w]));
-  current.byId = new Map(current.words.map(w => [w.id, w]));
+  current.byKey = new Map(current.deck.map(w => [w.normalized_word, w]));
+  current.byId = new Map(current.deck.map(w => [w.id, w]));
 }
 
 function savedWord(word) {
   const existing = current.byId.get(word.id);
   if (existing) Object.assign(existing, word);
   else {
-    current.words.unshift(word);
+    current.deck.unshift(word);
+    if (current.keys.has(word.normalized_word)) current.words.unshift(word);
     $("#search").value = "";
   }
   indexWords();
@@ -64,7 +65,8 @@ async function loadLesson(language, materials, id) {
     store.latest("questions", language.id, translation, materialId),
   ]);
   const items = lines.map(row => ({
-    source: row.source_text, translation: row.translation_text || row.english_text,
+    source: row.source_text, position: row.position, translation: row.translation_text,
+    english: row.english_text || (/^(en|english)$/i.test(translation) ? row.translation_text : null),
     parts: tokenize(row.source_text, language.language_name),
   }));
   const keys = new Map();
@@ -73,9 +75,11 @@ async function loadLesson(language, materials, id) {
       if (key && !keys.has(key)) keys.set(key, keys.size);
     }
   }
-  // Keep the current lesson near the top without hiding words from older ones.
-  words.sort((a, b) => (keys.get(a.normalized_word) ?? keys.size) - (keys.get(b.normalized_word) ?? keys.size));
-  current = { language, materials, materialId, translation, items, words, sentences, questions };
+  const lessonWords = words.filter(w => keys.has(w.normalized_word))
+    .sort((a, b) => keys.get(a.normalized_word) - keys.get(b.normalized_word));
+  current = { language, materials, materialId, translation, items, keys, deck: words, words: lessonWords, sentences, questions };
+  $("#delete-lesson").hidden = !material;
+  $("#translate-all").hidden = !items.length;
   indexWords();
   selected.clear();
   visible = PAGE_SIZE;
@@ -83,11 +87,11 @@ async function loadLesson(language, materials, id) {
   question = { index: 0, answer: "", revealed: false };
   $("#search").value = "";
   $("#language-label").textContent = language.language_name;
-  $("#language").replaceChildren(...languages.map(l => new Option(l.language_name, l.id)), new Option("+ Add language", "add"));
+  $("#language").replaceChildren(...languages.map(l => new Option(l.language_name, l.id)), new Option("+ Add language", "add"), new Option("Delete " + language.language_name + "…", "delete"));
   $("#language").value = language.id;
   $("#language-picker").hidden = false;
   $("#lesson").replaceChildren(...materials.map(m => new Option((m.title || "Private lesson") + " · " + m.translation_language, m.id)));
-  $("#lesson").append(new Option("+ Import material", "import"));
+  $("#lesson").append(new Option("+ New lesson", "import"));
   $("#lesson").value = materialId || "";
   $("#lesson-label").textContent = materials.length ? "My lessons (" + materials.length + ")" : "Study material";
   $("#reader-heading").textContent = material?.title || (material ? "Private lesson" : "Start a lesson");
@@ -118,6 +122,7 @@ async function chooseLanguage(language) {
 $("#language").onchange = event => {
   const id = event.target.value;
   event.target.value = current.language.id;
+  if (id === "delete") return confirmRemoval(true);
   if (id === "add") return openDialog("#language-dialog");
   run("Loading language…", () => chooseLanguage(languages.find(row => row.id === id)));
 };
@@ -322,7 +327,19 @@ function renderLines(container, items) {
       source.append(token);
     }
     line.append(element("small", String(index + 1).padStart(2, "0")), source);
-    if (item.translation) {
+    if (container === $("#reader-content")) {
+      if (item.translation && !/^(english|en)$/i.test(current.translation)) {
+        line.append(element("p", item.translation, "translated"));
+      }
+      const toggle = button(item.shown ? "Hide translation" : "Translate sentence", () => {
+        if (item.shown) {
+          item.shown = false;
+          renderReader();
+        } else translate([item]);
+      }, "plain translate");
+      line.append(toggle);
+      if (item.shown) line.append(element("p", item.english, "translated"));
+    } else if (item.translation) {
       const translation = element("details");
       const meaning = element("p", item.translation);
       meaning.dir = "auto";
@@ -340,10 +357,96 @@ function blank(container, icon, title, text, label, action) {
   container.replaceChildren(block);
 }
 
+function translate(items) {
+  run("Translating into English…", async () => {
+    const missing = items.filter(item => !item.english);
+    for (const item of items) item.shown = Boolean(item.english);
+    renderReader();
+    while (missing.length) {
+      const batch = missing.splice(0, 20);
+      const { translations } = await request("translate", {
+        materialId: current.materialId, translationLanguage: "English", positions: batch.map(item => item.position),
+      });
+      batch.forEach((item, index) => {
+        item.english = translations[index];
+        item.shown = true;
+      });
+      renderReader();
+    }
+  });
+}
+$("#translate-all").onclick = () => translate(current.items);
+
+$("#my-words").onclick = () => run("Loading words…", async () => {
+  const words = await store.library(current.language.id);
+  $("#library-title").textContent = "My words · " + current.language.language_name;
+  const content = $("#library-content");
+  const toggle = $("#library-toggle");
+  toggle.hidden = !words.length;
+  let index = 0;
+  const meaning = word => word.definition ? word.definition + " · " + word.translation_language : "No definition saved";
+  function list() {
+    toggle.textContent = "Flashcards";
+    toggle.onclick = card;
+    content.replaceChildren();
+    if (!words.length) content.append(element("p", "No saved words yet."));
+    for (const word of words) {
+      const row = element("div", null, "row");
+      row.append(element("strong", word.source_word), element("span", meaning(word)));
+      content.append(row);
+    }
+  }
+  function card() {
+    toggle.textContent = "List";
+    toggle.onclick = list;
+    const word = words[index];
+    let back = false;
+    const flip = button(word.source_word, () => {
+      back = !back;
+      flip.textContent = back ? meaning(word) : word.source_word;
+    }, "full flip");
+    const nav = element("div", null, "row");
+    nav.append(button("Previous", () => { index = (index + words.length - 1) % words.length; card(); }),
+      element("span", (index + 1) + " / " + words.length),
+      button("Next", () => { index = (index + 1) % words.length; card(); }));
+    content.replaceChildren(flip, nav);
+  }
+  list();
+  openDialog("#library");
+});
+
+$("#delete-lesson").onclick = () => confirmRemoval(false);
+$("#cancel-remove").onclick = () => $("#remove-dialog").close();
+function confirmRemoval(language) {
+  const dialog = $("#remove-dialog");
+  const name = language ? current.language.language_name : $("#reader-heading").textContent;
+  const confirm = $("#confirm-remove");
+  $("#remove-title").textContent = "Delete " + name + "?";
+  $("#remove-message").textContent = language ? "Delete this language and its private study data?" : "Your saved words will stay in My words.";
+  confirm.textContent = "Delete";
+  let second = false;
+  confirm.onclick = () => {
+    if (language && !second) {
+      second = true;
+      $("#remove-message").textContent = "This permanently erases all private learning for " + name +
+        " from Supabase, including lessons, vocabulary, grammar and practice. This cannot be undone.";
+      confirm.textContent = "Delete permanently";
+      $("#cancel-remove").focus();
+      return;
+    }
+    run("Deleting…", async () => {
+      if (language) await store.deleteLanguage(current.language.id);
+      else await store.deleteLesson(current.materialId);
+      location.reload();
+    });
+  };
+  openDialog("#remove-dialog");
+}
+
 function renderReader() {
   const content = $("#reader-content");
   if (current.items.length) renderLines(content, current.items);
-  else blank(content, "read", "Bring your own material", "Paste a passage, choose a file or load a text from a link.", "Import material", () => $("#import").click());
+  else blank(content, "read", "Bring your own material", "Paste a passage, choose a file or load a text from a link.", "New lesson", () => $("#import").click());
 }
 
 const practice = $("#practice-content");
@@ -357,7 +460,7 @@ function practiceHeading() {
   $("#practice-title").textContent = mode === "sentences" ? "Words in context" : "Retrieval questions";
   $("#practice-help").textContent = count
     ? `Generate a set of five using ${selected.size ? "the selected" : "the first " + count} ${count === 1 ? "word" : "words"}. Uses tokens.`
-    : "Add words to your language to start practicing.";
+    : "Open a lesson with words to start practicing.";
   $("#generate span").textContent = "Generate " + mode;
   $("#generate").disabled = !count;
 }

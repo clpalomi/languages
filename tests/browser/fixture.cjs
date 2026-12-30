@@ -35,6 +35,7 @@ function client() {
       const query = { filters: [], order: [] };
       return {
         select(fields) { query.fields = fields; return this; },
+        delete() { query.remove = true; return this; },
         insert(row) { query.insert = row; return this; },
         update(row) { query.update = row; return this; },
         eq(key, value) { query.filters.push([key, value]); return this; },
@@ -114,6 +115,7 @@ async function mockStudy(page, { seed = true, signedIn = true, allowed = true } 
 
   function generate(p) {
     const { action, userLanguageId, materialId, translationLanguage, wordIds, kind, options } = p;
+    if (action === "translate") return { translations: p.positions.map(n => "English line " + n) };
     if (action === "lookup") return { definition: glossary[p.word.toLowerCase()], part_of_speech: "noun" };
     const words = wordIds.map(id => db.study_words.find(row => row.id === id));
     if (action === "define") {
@@ -182,6 +184,7 @@ async function mockStudy(page, { seed = true, signedIn = true, allowed = true } 
       rows.sort((a, b) => (a[field] > b[field] ? 1 : a[field] < b[field] ? -1 : 0) * (ascending ? 1 : -1));
     }
     if (query.range) rows = rows.slice(...query.range);
+    if (query.remove) db[name] = db[name].filter(row => !rows.includes(row));
     if (query.update) rows.forEach(row => Object.assign(row, query.update));
     const data = rows.map(row => Object.fromEntries(fields.map(key => [key, row[key] ?? null])));
     return query.single ? data[0] : data;

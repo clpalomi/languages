@@ -30,6 +30,7 @@ async function run(body: object, options: {
   authorized?: boolean;
   badAuth?: boolean;
   noMaterial?: boolean;
+  outsideLesson?: boolean;
   incomplete?: boolean;
   apiFailure?: boolean;
 } = {}) {
@@ -51,9 +52,13 @@ async function run(body: object, options: {
         return Response.json({ language_name: "Spanish" });
       case "language_materials":
         return Response.json(options.noMaterial ? null : { source_text: "Mi casa es nueva." });
+      case "material_sentences":
+        return Response.json([{ position: 0, source_text: "Mi casa es nueva." }]);
+      case "material_words":
+        return Response.json(options.outsideLesson ? [] : [{ normalized_word: "ser" }, { normalized_word: "casa" }]);
       case "study_words": {
         const ids = url.searchParams.get("id") || "";
-        return Response.json([saved, missing].filter((w) => ids.includes(w.id)));
+        return Response.json([saved, missing].filter((w) => ids.includes(w.id)).map(w => ({ ...w, normalized_word: w.source_word })));
       }
       case "study_grammar":
         if (init?.method === "POST") return new Response(null, { status: 201 });
@@ -251,11 +256,27 @@ Deno.test("invalid focus or omitted words never reach the saved practice set", a
       { ids: [saved.id, missing.id], item: sentence },
     ]
   ) {
-    const result = await run({ action: "sentences", wordIds: options.ids }, {
+    const result = await run({ action: "sentences", materialId, wordIds: options.ids }, {
       output: { items: Array(5).fill(options.item) },
     });
     assert.equal(result.status, 502);
     assert.equal(result.byPath("generated_study_sessions").length, 0);
     assert.equal(result.byPath("settle_study_tokens").length, 1);
   }
+});
+
+Deno.test("translates stored lines and rejects invalid positions before charging", async () => {
+  const input = { action: "translate", materialId, positions: [0] };
+  const output = { translations: ["My house is new."] };
+  const result = await run(input, { output });
+  assert.deepEqual(result.data.translations, output.translations);
+  const invalid = await run({ ...input, positions: [2] });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.byPath("reserve_study_tokens").length, 0);
+});
+
+Deno.test("words outside the current lesson cannot generate sentences", async () => {
+  const result = await run({ action: "sentences", materialId, wordIds }, { outsideLesson: true });
+  assert.equal(result.status, 400);
+  assert.equal(result.byPath("reserve_study_tokens").length, 0);
 });

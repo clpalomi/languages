@@ -69,14 +69,16 @@
           <span id="lesson-label"></span><svg class="ico small"><use href="#down"/></svg>
           <select id="lesson" aria-label="Current lesson"></select>
         </label>
-        <button id="import" class="primary"><svg class="ico"><use href="#upload"/></svg>Import material</button>
+        <button id="delete-lesson" class="plain remove" title="Delete lesson" aria-label="Delete lesson">×</button>
+        <button id="my-words">My words</button>
+        <button id="import" class="primary"><svg class="ico"><use href="#upload"/></svg>New lesson</button>
       </div>
 
       <div class="layout">
         <aside>
           <section class="panel vocabulary" aria-labelledby="words-title">
             <div class="row">
-              <h2 id="words-title">My words <span id="word-count" class="badge"></span></h2>
+              <h2 id="words-title">Lesson words <span id="word-count" class="badge"></span></h2>
               <button id="add-word" class="icon-button" aria-label="Add word" title="Add word"><svg class="ico"><use href="#plus"/></svg></button>
               <button id="toggle-words" class="plain" aria-expanded="false" aria-controls="words-body">Show</button>
             </div>
@@ -113,6 +115,7 @@
                 <p id="read-help"></p>
               </div>
             </div>
+            <button class="plain" id="translate-all">Translate whole lesson</button>
             <div id="reader-content" class="lines"></div>
           </section>
           <section id="practice" hidden>
@@ -131,6 +134,17 @@
     <div id="notice" role="status" aria-live="polite" hidden></div>
   </main>
 
+  <dialog id="remove-dialog" aria-labelledby="remove-title">
+    <div class="row"><h2 id="remove-title"></h2><button class="close" aria-label="Close">×</button></div>
+    <p id="remove-message"></p>
+    <div class="row"><button id="cancel-remove">Cancel</button><button id="confirm-remove">Delete</button></div>
+    <p class="feedback" role="status"></p>
+  </dialog>
+  <dialog id="library" aria-labelledby="library-title">
+    <div class="row"><h2 id="library-title">My words</h2><button class="close" aria-label="Close">×</button></div>
+    <button id="library-toggle">Flashcards</button>
+    <div id="library-content"></div>
+  </dialog>
   <dialog id="language-dialog" aria-labelledby="language-title">
     <div class="row"><h2 id="language-title">Add language</h2><button class="close" aria-label="Close">×</button></div>
     <form id="language-form">
@@ -141,7 +155,7 @@
   </dialog>
 
   <dialog id="import-dialog" aria-labelledby="import-title">
-    <div class="row"><h2 id="import-title">Import material</h2><button class="close" aria-label="Close">×</button></div>
+    <div class="row"><h2 id="import-title">New lesson</h2><button class="close" aria-label="Close">×</button></div>
     <form id="import-form">
       <div class="columns">
         <label>Lesson title<input id="material-title" maxlength="150" placeholder="Optional" autofocus></label>
@@ -160,7 +174,7 @@
         <textarea id="material-text" dir="auto" rows="7" placeholder="Paste text or a lesson here. You can include translations, one pair per line.&#10;&#10;agua | water&#10;Quiero agua. | I want water." required></textarea>
         <small>UTF-8 TXT, MD or TSV · Up to 48 KiB and 1,200 target words.</small>
       </label>
-      <small>Import saves the lesson to your library for free. Only Generate buttons send study text to OpenAI and use tokens.</small>
+      <small>Import saves the lesson to your library for free. Generate and Translate buttons send study text to OpenAI and use tokens.</small>
       <button class="primary">Save lesson</button>
     </form>
     <p class="feedback" role="status"></p>
@@ -204,7 +218,7 @@
     <div class="row"><h2 id="usage-title">Token usage</h2><button class="close" aria-label="Close">×</button></div>
     <p id="budget-detail"></p>
     <p>Pending requests count against your budget. An unconfirmed request keeps its full reservation. Limits reset at midnight UTC. Tabs share a sign-in session. A second limit covers all your sessions today.</p>
-    <p>Generate buttons send selected words and relevant study text to OpenAI. AI can make mistakes. Check important meanings and forms.</p>
+    <p>Generate and Translate buttons send selected words and relevant study text to OpenAI. AI can make mistakes. Check important meanings and forms.</p>
     <p>Reading, typing, reviewing cards and opening saved tables use no tokens.</p>
   </dialog>
 </body>

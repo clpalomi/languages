@@ -55,6 +55,13 @@ export function studyStore(userId) {
     addLanguage: (language_name) => result(supabase.from("user_languages")
       .insert({ user_id: userId, language_name }).select("id,language_name").single()),
 
+    deleteLanguage: id => result(supabase.from("user_languages").delete()
+      .eq("user_id", userId).eq("id", id).select("id").single()),
+    deleteLesson: id => result(supabase.from("language_materials").delete()
+      .eq("user_id", userId).eq("id", id).select("id").single()),
+    library: languageId => pages(() => owned("study_words", "source_word,definition,translation_language")
+      .eq("user_language_id", languageId).order("normalized_word").order("id")),
+
     materials: (languageId) => pages(() => owned("language_materials", "id,title,translation_language,source_word_count")
       .eq("user_language_id", languageId).order("created_at", { ascending: false }).order("id")),
 
@@ -64,7 +71,7 @@ export function studyStore(userId) {
         p_text: text, p_items: items, p_words: words,
       })),
 
-    lines: (materialId) => pages(() => owned("material_sentences", "source_text,translation_text,english_text")
+    lines: (materialId) => pages(() => owned("material_sentences", "source_text,translation_text,english_text,position")
       .eq("material_id", materialId).order("position")),
 
     words: (languageId, translationLanguage) => pages(() => owned("study_words", WORD_FIELDS)
@@ -92,7 +99,7 @@ export function studyStore(userId) {
   };
 }
 
-// This is the only path to a paid request. The caller must be a Generate button.
+// This is the only path to a paid request. The caller must be a Generate or Translate button.
 export async function generate(body, showBudget) {
   const { data, error } = await supabase.functions.invoke("generate-study-session", { body });
   const response = error?.context;

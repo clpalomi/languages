@@ -222,3 +222,17 @@ th { background:var(--wash) }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important } }
 /* Enlarge short words between spaces without stretching unspaced scripts. */
 .source .token.short { display:inline-block; min-width:24px; margin-inline:-.11em }
+
+.toolbar { flex-wrap:wrap; justify-content:flex-start; gap:8px }
+.toolbar .lesson { max-width:calc(100% - 48px) }
+#my-words { margin-left:auto }
+.remove { font-size:20px; min-width:34px; padding:4px }
+.remove:hover,#confirm-remove { color:#c54040 }
+#remove-dialog { max-width:min(410px,92vw) }
+#library-content { margin-top:12px; overflow-wrap:anywhere }
+#library-content .row { padding:10px 0; border-top:1px solid var(--line) }
+#library-content span,.translated { color:var(--muted) }
+.flip { min-height:150px; font-size:22px; margin-bottom:12px }
+.line .translate,.translated { grid-column:2; justify-self:start; overflow-wrap:anywhere }
+.line .translate { min-height:30px; padding:2px 0; font-size:13px; color:var(--accent) }
+#translate-all { margin:12px 16px 0 }
