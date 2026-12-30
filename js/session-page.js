@@ -42,6 +42,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeBubbleToken = null;
   let sessionTokensSpent = 0;
   let generating = false;
+  let currentMaterialId = null;
   let materialRevision = 0;
   let remainingAttempts = null;
   let currentTranslationLanguage = "English";
@@ -131,12 +132,66 @@ document.addEventListener("DOMContentLoaded", () => {
     closeTransientBubble();
     currentTranslationLanguage = translationLanguage || "English";
     setBars({ title, language, level: `translation: ${translationLanguage || "English"}` });
-    contentEl.innerHTML = `<div class="study-reader">${items.map((item, index) => `
+    const english = /^(english|en)$/i.test(currentTranslationLanguage);
+    contentEl.innerHTML = `<button class="btn" id="translate-all">Translate whole lesson</button>
+      <div class="study-reader">${items.map((item, index) => `
       <section class="study-line">
         <div class="line-number">${index + 1}</div>
         <p>${tokenize(item.source)}</p>
-        ${item.translation ? `<p class="translation-line"><strong>Translation:</strong> ${escapeHtml(item.translation)}</p>` : ""}
+        ${item.translation && !english ? `<p class="translation-line">${escapeHtml(item.translation)}</p>` : ""}
+        <button class="translate">Translate sentence</button>
+        <p class="translation-line" hidden></p>
       </section>`).join("")}</div>`;
+    const all = contentEl.querySelector("#translate-all");
+    const buttons = [...contentEl.querySelectorAll(".translate")];
+    const revision = materialRevision;
+    async function translate(indices) {
+      all.disabled = true;
+      buttons.forEach(button => button.disabled = true);
+      const missing = indices.filter(i => !items[i].english);
+      try {
+        while (missing.length) {
+          const batch = missing.splice(0, 30);
+          const { data, error } = await supabase.functions.invoke("generate-study-session", {
+            body: { action: "translate", userLanguageId: currentLanguageId, materialId: currentMaterialId,
+              positions: batch.map(i => items[i].position) },
+          });
+          if (revision !== materialRevision || !all.isConnected) return;
+          if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || "Could not translate. Try again.");
+          addTokenUsage(data.usage);
+          batch.forEach((i, j) => items[i].english = data.translations[j]);
+        }
+        indices.forEach(i => {
+          const output = buttons[i].nextElementSibling;
+          output.textContent = items[i].english;
+          output.hidden = false;
+          buttons[i].textContent = "Hide translation";
+        });
+      } catch (error) { setStatus(error.message); }
+      finally {
+        buttons.forEach(button => button.disabled = false);
+        all.disabled = false;
+        all.textContent = "Translate whole lesson";
+      }
+    }
+    buttons.forEach((button, i) => {
+      items[i].english ||= english ? items[i].translation : "";
+      button.onclick = () => {
+        if (button.nextElementSibling.hidden) {
+          button.textContent = "Translating…";
+          translate([i]).finally(() => {
+            if (button.nextElementSibling.hidden) button.textContent = "Translate sentence";
+          });
+        } else {
+          button.nextElementSibling.hidden = true;
+          button.textContent = "Translate sentence";
+        }
+      };
+    });
+    all.onclick = () => {
+      all.textContent = "Translating…";
+      translate(items.map((_, i) => i));
+    };
   }
 
   function closeTransientBubble() {
@@ -265,10 +320,7 @@ document.addEventListener("DOMContentLoaded", () => {
     existingLanguageSelectEl.innerHTML = `<option value="">Select a language</option>` + userLanguages.map((row) => `<option value="${row.id}">${escapeHtml(row.language_name)}</option>`).join("");
   }
 
-  async function loadWordsForSelection(languageId) {
-    const { data, error } = await supabase.from("material_words").select("id, source_word, normalized_word, translation_text, english_text, part_of_speech, conjugation_table, declension_table, frequency").eq("user_id", currentUser.id).eq("user_language_id", languageId).order("source_word", { ascending: true });
-    if (error) throw error;
-    if (!wordSelectionListEl) return data || [];
+  function showLessonWords(data) {
     const unique = new Map();
     for (const row of data || []) {
       if (row.normalized_word?.length <= 128 && row.source_word?.length <= 128 && !unique.has(row.normalized_word)) {
@@ -278,7 +330,6 @@ document.addEventListener("DOMContentLoaded", () => {
     wordSelectionListEl.innerHTML = [...unique.values()].map((row) => `<label class="word-choice"><input type="checkbox" value="${escapeHtml(row.normalized_word)}"><span>${escapeHtml(row.source_word)}</span><small>${escapeHtml(row.translation_text || row.english_text || "")}</small></label>`).join("");
     wordSelectionEl.hidden = unique.size === 0;
     updatePracticeControls();
-    return data || [];
   }
 
   function selectedWords() {
@@ -297,7 +348,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setStatus("Generating sentence practice…");
     try {
       const { data, error } = await supabase.functions.invoke("generate-study-session", {
-        body: { userLanguageId: languageId, selectedWords: selectedWords(), translationLanguage },
+        body: { materialId: currentMaterialId, userLanguageId: languageId, selectedWords: selectedWords(), translationLanguage },
       });
       if (error) {
         const response = error.context;
@@ -318,19 +369,32 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  async function loadLatestMaterial(languageId) {
-    const { data: materials, error } = await supabase.from("language_materials").select("id, title, material_type, translation_language, user_language_id, user_languages(language_name)").eq("user_id", currentUser.id).eq("user_language_id", languageId).order("created_at", { ascending: false }).limit(1);
+  async function loadLesson(languageId, lessonId) {
+    let query = supabase.from("language_materials").select("id,title,translation_language,user_languages(language_name)")
+      .eq("user_id", currentUser.id).eq("user_language_id", languageId);
+    if (lessonId) query = query.eq("id", lessonId);
+    const { data: material, error } = await query.order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (error) throw error;
-    if (!materials?.length) throw new Error("No material yet for this language. Load words, sentences, or a story first.");
-    const material = materials[0];
-    currentLanguageId = languageId; currentLanguageName = material.user_languages?.language_name || "";
-    const { data: sentences, error: sentenceError } = await supabase.from("material_sentences").select("source_text, translation_text, position").eq("material_id", material.id).order("position", { ascending: true });
-    if (sentenceError) throw sentenceError;
-    const { data: words, error: wordError } = await supabase.from("material_words").select("id, source_word, normalized_word, translation_text, english_text, part_of_speech, conjugation_table, declension_table, frequency").eq("material_id", material.id);
-    if (wordError) throw wordError;
-    const items = sentences?.length ? sentences.map((row) => ({ source: row.source_text, translation: row.translation_text || "" })) : (words || []).map((row) => ({ source: row.source_word, translation: row.translation_text || "" }));
-    renderStudyMaterial({ title: material.title || "Latest private lesson", language: material.user_languages?.language_name || "", translationLanguage: material.translation_language, items, words });
-    await loadWordsForSelection(languageId);
+    if (!material) throw new Error("No lessons yet. Create a new lesson first.");
+    const [sentences, words] = await Promise.all([
+      allRows(supabase.from("material_sentences").select("source_text,translation_text,english_text,position")
+        .eq("material_id", material.id).order("position")),
+      allRows(supabase.from("material_words").select("*").eq("material_id", material.id).order("normalized_word")),
+    ]);
+    currentMaterialId = material.id;
+    currentLanguageId = languageId;
+    currentLanguageName = material.user_languages.language_name;
+    openMode("existing");
+    existingLanguageSelectEl.value = languageId;
+    // Older imports copied a whole sentence meaning onto each individual token.
+    const sentenceMeanings = new Set(sentences.filter(row => /\s/.test(row.source_text)).map(row => row.translation_text));
+    for (const word of words) {
+      if (sentenceMeanings.has(word.translation_text)) word.translation_text = null;
+    }
+    const items = sentences.map(row => ({ source: row.source_text, translation: row.translation_text, english: row.english_text, position: row.position }));
+    renderStudyMaterial({ title: material.title, language: currentLanguageName, translationLanguage: material.translation_language, items, words });
+    showLessonWords(words);
+    setStatus("Lesson loaded.");
   }
 
   async function ingestMaterialForLanguage(languageRow) {
@@ -344,38 +408,171 @@ document.addEventListener("DOMContentLoaded", () => {
     const sentenceRows = items.map((item, position) => ({ user_id: currentUser.id, material_id: material.id, position, source_text: item.source, translation_text: item.translation || null }));
     if (sentenceRows.length) { const { error } = await supabase.from("material_sentences").insert(sentenceRows); if (error) throw error; }
     const wordMap = new Map();
-    items.forEach((item) => String(item.source).split(/\s+/).forEach((word) => { const n = normalizeWord(word); if (!n) return; const existing = wordMap.get(n) || { source_word: word.replace(/^\p{P}+|\p{P}+$/gu, ""), translation_text: item.translation || null, frequency: 0 }; existing.frequency += 1; wordMap.set(n, existing); }));
+    items.forEach((item, position) => {
+      item.position = position;
+      const tokens = item.source.split(/\s+/);
+      for (const token of tokens) {
+        const key = normalizeWord(token);
+        if (!key) continue;
+        const row = wordMap.get(key) || { source_word: token.replace(/^\p{P}+|\p{P}+$/gu, ""), translation_text: null, frequency: 0 };
+        if (tokens.length === 1 && item.translation) row.translation_text = item.translation;
+        row.frequency++;
+        wordMap.set(key, row);
+      }
+    });
     const wordRows = [...wordMap.entries()].map(([normalized_word, row]) => ({ user_id: currentUser.id, user_language_id: languageRow.id, material_id: material.id, source_word: row.source_word, normalized_word, translation_text: row.translation_text, frequency: row.frequency }));
     if (wordRows.length) { const { error } = await supabase.from("material_words").insert(wordRows); if (error) throw error; }
+    currentMaterialId = material.id;
     currentLanguageId = languageRow.id; currentLanguageName = languageRow.language_name;
     renderStudyMaterial({ title: materialTitleEl.value || "Private lesson", language: languageRow.language_name, translationLanguage: translationLanguageEl.value || "English", items, words: wordRows });
-    await loadWordsForSelection(languageRow.id);
+    showLessonWords(wordRows);
     setStatus(`Loaded ${items.length} line(s) and ${wordRows.length} unique word(s).`);
   }
 
-  async function renderUserLessonButtons() {
-    lessonsList.querySelectorAll(".lesson[data-user-lesson='1']").forEach((node) => node.remove());
-    const separator = lessonsList.querySelector(".sep");
-    userLanguages.forEach((lang) => {
-      const btn = document.createElement("button");
-      btn.className = "lesson"; btn.dataset.userLesson = "1"; btn.type = "button"; btn.textContent = `${lang.language_name} (latest material)`;
-      btn.addEventListener("click", async () => { try { await loadLatestMaterial(lang.id); toggleDrawer(false); } catch (error) { setStatus(error.message); } });
-      lessonsList.insertBefore(btn, separator || null);
-    });
+  const dialog = document.querySelector("#library-dialog");
+
+  function showDialog(title, body) {
+    dialog.innerHTML = `<div class="library-row"><strong id="dialog-title">${escapeHtml(title)}</strong>
+      <button class="remove" aria-label="Close">×</button></div>${body}`;
+    dialog.querySelector(".remove").onclick = () => dialog.close();
+    if (!dialog.open) dialog.showModal();
   }
-    
+
+  async function allRows(query) {
+    const rows = [];
+    while (true) {
+      const { data, error } = await query.range(rows.length, rows.length + 499);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < 500) return rows;
+    }
+  }
+
+  async function showWords(lang) {
+    const words = await allRows(supabase.from("language_words").select("source_word,translation_text")
+      .eq("user_id", currentUser.id).eq("user_language_id", lang.id).order("normalized_word"));
+    showDialog(`My words · ${lang.language_name}`, words.length
+      ? '<button class="btn">Flashcards</button><div id="review"></div>'
+      : '<p>Add a lesson to save words here.</p>');
+    if (!words.length) return;
+    const review = dialog.querySelector("#review");
+    const toggle = dialog.querySelector(".btn");
+    let index = 0;
+    const meaning = word => word.translation_text || "No translation saved";
+    function card() {
+      const word = words[index];
+      review.innerHTML = `<button class="btn flash" title="Flip card"></button>
+        <div class="library-row"><button class="btn">Previous</button>${index + 1} / ${words.length}<button class="btn">Next</button></div>`;
+      const [flip, previous, next] = review.querySelectorAll("button");
+      let back = false;
+      flip.textContent = word.source_word;
+      flip.onclick = () => {
+        back = !back;
+        flip.textContent = back ? meaning(word) : word.source_word;
+      };
+      previous.onclick = () => { index = (index + words.length - 1) % words.length; card(); };
+      next.onclick = () => { index = (index + 1) % words.length; card(); };
+      toggle.textContent = "List";
+      toggle.onclick = list;
+    }
+    function list() {
+      review.innerHTML = `<ol>${words.map(w => `<li><strong>${escapeHtml(w.source_word)}</strong> · ${escapeHtml(meaning(w))}</li>`).join("")}</ol>`;
+      toggle.textContent = "Flashcards";
+      toggle.onclick = card;
+    }
+    list();
+  }
+
+  function confirmRemoval(lang, lesson, final = false) {
+    const name = lesson ? lesson.title || "Private lesson" : lang.language_name;
+    const message = lesson ? "Your saved words will stay in My words."
+      : final ? `This permanently erases all your learning for ${name}, including lessons, saved words and generated practice from Supabase. This cannot be undone.`
+      : "Delete this language and its private study data?";
+    showDialog(`Delete ${name}?`, `<p>${escapeHtml(message)}</p><div class="row">
+      <button class="btn">Cancel</button><button class="btn danger">${final ? "Delete permanently" : "Delete"}</button></div>`);
+    dialog.querySelector(".btn").onclick = () => dialog.close();
+    dialog.querySelector(".danger").onclick = async event => {
+      if (!lesson && !final) return confirmRemoval(lang, null, true);
+      event.currentTarget.disabled = true;
+      try {
+        const { error } = await supabase.from(lesson ? "language_materials" : "user_languages")
+          .delete().eq("user_id", currentUser.id).eq("id", lesson?.id || lang.id).select("id").single();
+        if (error) throw error;
+        if (lesson ? currentMaterialId === lesson.id : currentLanguageId === lang.id) {
+          materialRevision++;
+          currentLanguageId = currentMaterialId = null;
+          wordSelectionEl.hidden = true;
+          wordSelectionListEl.replaceChildren();
+          contentEl.replaceChildren();
+          wordMetadata.clear();
+          wordTranslations.clear();
+          setBars({ title: "Choose a lesson" });
+        }
+        if (!lesson) {
+          await loadUserLanguages();
+          if (!userLanguages.length) openMode("new");
+        }
+        await renderUserLessonButtons();
+        setStatus(lesson ? "Lesson deleted. Your words are saved." : "Language deleted.");
+      } catch (error) { setStatus(error.message); }
+      finally { dialog.close(); }
+    };
+  }
+
+  async function renderUserLessonButtons() {
+    const lessons = await allRows(supabase.from("language_materials").select("id,title,user_language_id")
+      .eq("user_id", currentUser.id).order("created_at", { ascending: false }).order("id"));
+    lessonsList.querySelectorAll("[data-library]").forEach(node => node.remove());
+    const separator = lessonsList.querySelector(".sep");
+    function line(html) {
+      const row = document.createElement("div");
+      row.dataset.library = "";
+      row.className = "library-row";
+      row.innerHTML = html;
+      lessonsList.insertBefore(row, separator);
+      return row;
+    }
+    for (const lang of userLanguages) {
+      const name = escapeHtml(lang.language_name);
+      line(`<strong>${name}</strong><button class="remove" title="Delete language" aria-label="Delete ${name}">×</button>`)
+        .querySelector("button").onclick = () => confirmRemoval(lang);
+      const actions = line('<button class="btn">New lesson</button><button class="btn">My words</button>');
+      actions.firstChild.onclick = () => {
+        openMode("existing");
+        existingLanguageSelectEl.value = lang.id;
+        toggleDrawer(false);
+        materialTitleEl.focus();
+      };
+      actions.lastChild.onclick = () => showWords(lang).catch(error => setStatus(error.message));
+      for (const lesson of lessons.filter(item => item.user_language_id === lang.id)) {
+        const title = escapeHtml(lesson.title || "Private lesson");
+        const row = line(`<button class="lesson">${title}</button><button class="remove" title="Delete lesson" aria-label="Delete lesson ${title}">×</button>`);
+        row.firstChild.onclick = async () => {
+          try {
+            await loadLesson(lang.id, lesson.id);
+            toggleDrawer(false);
+            titleEl.focus();
+          } catch (error) { setStatus(error.message); }
+        };
+        row.lastChild.onclick = () => confirmRemoval(lang, lesson);
+      }
+    }
+  }
+
   loadMaterialBtn?.addEventListener("click", async () => {
     try {
-      setStatus("Saving material…");
+      loadMaterialBtn.disabled = true;
+      setStatus("Saving lesson…");
       const language = newPanel.hidden ? userLanguages.find((item) => String(item.id) === String(existingLanguageSelectEl.value)) : await ensureUserLanguage(newLanguageNameEl.value || "");
       if (!language) throw new Error("Choose or create a language first.");
       await ingestMaterialForLanguage(language);
       await loadUserLanguages(); await renderUserLessonButtons();
-      openMode("existing"); existingLanguageSelectEl.value = language.id; materialTextEl.value = "";
-    } catch (error) { setStatus(error.message || "Failed to load material."); }
+      openMode("existing"); existingLanguageSelectEl.value = language.id; materialTextEl.value = ""; materialTitleEl.value = "";
+    } catch (error) { setStatus(error.message || "Failed to save lesson."); }
+    finally { loadMaterialBtn.disabled = false; }
   });
 
-  startExistingLessonBtn?.addEventListener("click", async () => { try { if (!existingLanguageSelectEl.value) throw new Error("Select an existing language."); await loadLatestMaterial(existingLanguageSelectEl.value); setStatus("Material loaded. Choose focus words or let the app pick."); } catch (error) { setStatus(error.message || "Could not start lesson."); } });
+  startExistingLessonBtn?.addEventListener("click", async () => { try { if (!existingLanguageSelectEl.value) throw new Error("Select an existing language."); await loadLesson(existingLanguageSelectEl.value); setStatus("Material loaded. Choose focus words or let the app pick."); } catch (error) { setStatus(error.message || "Could not start lesson."); } });
   wordSelectionListEl.addEventListener("change", updatePracticeControls);
   clearWordsBtn.addEventListener("click", () => {
     wordSelectionListEl.querySelectorAll("input:checked").forEach((input) => { input.checked = false; });

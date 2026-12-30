@@ -67,6 +67,23 @@
   .practice-exercise textarea{ min-height:68px; }
   .practice-exercise summary{ cursor:pointer; padding:12px 0; }
   .word-choice small{ grid-column:2; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  .side-panel,.page,.lesson,.study-line p{min-width:0;overflow-wrap:anywhere}
+  @media(min-width:1060px){.shell{grid-template-columns:310px minmax(0,1fr)}.side-panel{max-height:calc(100vh - 48px);overflow:auto}}
+  .library-row{display:flex;align-items:center;gap:6px;justify-content:space-between}
+  .library-row strong{overflow-wrap:anywhere}
+  .library-row .lesson{padding:8px 12px}
+  .remove,.translate{background:none;border:0;color:var(--muted);cursor:pointer;padding:6px;font-weight:700}
+  .remove{font-size:20px;min-width:34px}
+  .remove:hover,.danger{color:#df4949}
+  .translate{grid-column:2;justify-self:start;padding:4px 0}
+  .translate:hover{text-decoration:underline;color:var(--text)}
+  dialog.card{width:min(440px,90vw);max-height:80vh;padding:22px;color:var(--text);background:Canvas;color-scheme:light dark}
+  dialog::backdrop{background:#10172966}
+  dialog li{padding:10px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+  .flash{display:block;width:100%;margin:14px 0;min-height:150px;font-size:22px;overflow-wrap:anywhere}
+  .side-panel .word-selection{margin:0}
+  .word-selection-list{grid-template-columns:minmax(0,1fr)}
 </style>
 <script type="module" src="./js/session-page.js" defer></script>
 </head>
@@ -74,23 +91,12 @@
   <div class="shell">
     <aside class="card side-panel" aria-label="Private session navigation">
       <div class="brand-title">Private study</div>
-      <button id="menu-btn" class="hamburger" aria-expanded="false" aria-controls="lesson-drawer" aria-label="Open lessons"><span class="bars"><span class="bar"></span></span></button>
+      <button id="menu-btn" class="menu-action" aria-expanded="false" aria-controls="lesson-drawer" >My lessons</button>
       <nav id="lesson-drawer" class="drawer" aria-label="Lessons"><div class="lessons" id="lessons-list"><hr class="sep"><button class="menu-action" id="menu-comeback">Back to study log</button><button class="menu-action" id="menu-signout">Sign out</button></div></nav><div class="token-counter" aria-live="polite"><span>Tokens used on this page</span><strong id="session-token-count">0</strong></div>
-    </aside>
-    <main class="page" id="main">
-      <section class="card hero"><h1>Practice with sentences</h1><p>Start with a few words and one grammar pattern. Read a worked example, then translate and write short sentences yourself.</p></section>
-      <section class="card flow-card" aria-labelledby="private-session-heading">
-        <h2 id="private-session-heading">Choose study material</h2>
-        <div class="row" style="margin-top:14px;"><button class="btn" id="mode-new-language" aria-pressed="false">Start a new language</button><button class="btn" id="mode-existing-language" aria-pressed="false">Use a saved language</button></div>
-        <div id="panel-new-language" class="grid" hidden><div class="field"><label for="new-language-name">Language name</label><input id="new-language-name" type="text" placeholder="e.g., Georgian"/></div></div>
-        <div id="panel-existing-language" class="grid" hidden><div class="field"><label for="existing-language-select">Your languages</label><select id="existing-language-select"><option value="">Select a language</option></select></div><button class="btn primary" id="start-existing-lesson" type="button">Load latest material</button></div>
-        <div class="grid two"><div class="field"><label for="material-title">Material / lesson title</label><input id="material-title" type="text" placeholder="e.g., Restaurant phrases"/></div><div class="field"><label for="translation-language">Translation language</label><input id="translation-language" type="text" value="English"/></div><div class="field"><label for="material-type">Material type</label><select id="material-type"><option value="mixed">Words and sentences</option><option value="word_list">Word list</option><option value="sentence_list">Sentence list</option><option value="short_story">Short story</option></select></div></div>
-        <div class="field" style="margin-top:14px;"><label for="material-text">Load material</label><textarea id="material-text" placeholder="One item per line. Use original | translation, original => translation, or a tab. Complete sentences and short-story lines are supported."></textarea><p class="muted">Example: წყალი | water</p></div>
-        <div class="row" style="margin-top:12px;"><button class="btn primary" id="load-material">Save and load material</button></div>
         <section id="word-selection" class="word-selection" hidden aria-labelledby="word-selection-title">
           <div class="reader-head">
             <div>
-              <h3 id="word-selection-title">Choose focus words</h3>
+              <h3 id="word-selection-title">Lesson words</h3>
               <p class="muted">Pick up to five words, or leave them unchecked to choose automatically.</p>
               <p class="muted" id="practice-word-count" aria-live="polite">0 of 5 selected</p>
               <p class="muted" id="practice-remaining" aria-live="polite">5 generation attempts per day. Practice after generation uses no tokens.</p>
@@ -99,10 +105,22 @@
           </div>
           <div class="word-selection-list" id="word-selection-list"></div>
         </section>
+    </aside>
+    <main class="page" id="main">
+      <section class="card hero"><h1>Practice with sentences</h1><p>Start with a few words and one grammar pattern. Read a worked example, then translate and write short sentences yourself.</p></section>
+      <section class="card flow-card" aria-labelledby="private-session-heading">
+        <h2 id="private-session-heading">New lesson</h2>
+        <div class="row" style="margin-top:14px;"><button class="btn" id="mode-new-language" aria-pressed="false">Start a new language</button><button class="btn" id="mode-existing-language" aria-pressed="false">Use a saved language</button></div>
+        <div id="panel-new-language" class="grid" hidden><div class="field"><label for="new-language-name">Language name</label><input id="new-language-name" type="text" placeholder="e.g., Georgian"/></div></div>
+        <div id="panel-existing-language" class="grid" hidden><div class="field"><label for="existing-language-select">Your languages</label><select id="existing-language-select"><option value="">Select a language</option></select></div><button class="btn primary" id="start-existing-lesson" type="button">Open latest lesson</button></div>
+        <div class="grid two"><div class="field"><label for="material-title">Lesson title</label><input id="material-title" type="text" placeholder="e.g., Restaurant phrases"/></div><div class="field"><label for="translation-language">Translation language</label><input id="translation-language" type="text" value="English"/></div><div class="field"><label for="material-type">Material type</label><select id="material-type"><option value="mixed">Words and sentences</option><option value="word_list">Word list</option><option value="sentence_list">Sentence list</option><option value="short_story">Short story</option></select></div></div>
+        <div class="field" style="margin-top:14px;"><label for="material-text">Lesson text</label><textarea id="material-text" placeholder="One item per line. Use original | translation, original => translation, or a tab. Complete sentences and short-story lines are supported."></textarea><p class="muted">Example: წყალი | water</p></div>
+        <div class="row" style="margin-top:12px;"><button class="btn primary" id="load-material">Save lesson</button></div>
         <p class="status muted" id="private-session-status" aria-live="polite"></p>
       </section>
       <article class="card reader-card" id="reader-page" aria-labelledby="reader-heading"><div class="reader-head"><div><h2 id="reader-heading" tabindex="-1">No material loaded</h2><div class="meta" id="reader-meta">Create or select a language to begin</div></div></div><div id="reader-content"><p class="muted">Loaded words and sentences will appear here. Click any word to open its translation bubble.</p></div></article>
     </main>
   </div>
+  <dialog class="card" id="library-dialog" aria-labelledby="dialog-title"></dialog>
 </body>
 </html>
