@@ -5,14 +5,14 @@ Language learning
 - License: [Business Source License 1.1](./LICENSE) (non-production). Production use requires a [Commercial License](./COMMERCIAL_LICENSE.md).
 
 ## Private sessions
-- [Private-session design](./docs/private-sessions-redesign.md)
-- For sentence practice, apply [the quota migration](./supabase/migrations/20261118000100_private_practice_quota.sql) before deploying the updated `generate-study-session` Edge Function. Each account gets five generation attempts per UTC day. Reviewing examples and entering answers run in the browser without additional model requests.
 
-Apply the [private vocabulary migration](./supabase/migrations/20261118000200_private_vocabulary.sql) in one transaction after the base schema and quota migration. Redeploy `generate-study-session` and publish the updated session page together. The function now requires a lesson ID for practice and translation.
+The [private study guide](./docs/private-sessions-redesign.md) covers lesson formats, vocabulary, grammar, recall practice, token budgets and testing.
 
-`language_words` holds one entry per language and normalized word. The migration copies existing words and a trigger keeps imported words available after lesson deletion. `material_words` tracks lesson occurrences. Deleting a private language cascades to its lessons, vocabulary and generated sessions. The separate study log and account-wide usage counters remain intact.
+For an existing installation, apply [the private study migration](./supabase/migrations/20261118000200_private_study.sql) followed by [lesson deletion](./supabase/migrations/20261118000300_private_lesson_delete.sql), deploy the updated `generate-study-session` Edge Function, then publish the static files together. Fresh installations also need the base schema first. Keep the OpenAI key and Supabase service role in the Edge Function environment.
 
-English translations supplied with lessons are reused. Missing English lines are translated in batches of up to 30, with a separate limit of 100 translation requests per account per UTC day. Generated translations stay in memory until the reader changes.
+My words combines all definition languages for the current language. Deleting a lesson preserves study words and review history. Deleting a private language removes its lessons, vocabulary, grammar and practice records. The separate study log and account-wide token usage remain intact.
+
+Translation reuses supplied English lines. Missing translations use the existing token budget in batches of up to 20 lines and remain available until the lesson changes.
 
 ## Supabase block history table
 
